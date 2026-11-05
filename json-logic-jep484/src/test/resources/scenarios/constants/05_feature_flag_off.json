@@ -1,0 +1,1 @@
+{"rule":{"and":[{"var":"features.beta"},{">":[{"var":"user.age"},18]}]},"constants":{"features":{"beta":false}}}

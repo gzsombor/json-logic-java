@@ -60,31 +60,22 @@
    L3
    FRAME SAME1 java/lang/Double
     ASTORE 2
+    ALOAD 2
+    IFNULL L4
+    ALOAD 2
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.isNumeric (Ljava/lang/Object;)Z
+    IFEQ L4
+    ALOAD 2
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.toDouble (Ljava/lang/Object;)D
     LDC 100.0D
-    INVOKESTATIC java/lang/Double.valueOf (D)Ljava/lang/Double;
-    ASTORE 7
-    ALOAD 2
-    IFNULL L4
-    ALOAD 2
-    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.isNumeric (Ljava/lang/Object;)Z
-    IFEQ L4
-    ALOAD 7
-    IFNULL L4
-    ALOAD 7
-    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.isNumeric (Ljava/lang/Object;)Z
-    IFEQ L4
-    ALOAD 2
-    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.toDouble (Ljava/lang/Object;)D
-    ALOAD 7
-    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.toDouble (Ljava/lang/Object;)D
     DSUB
     INVOKESTATIC java/lang/Double.valueOf (D)Ljava/lang/Double;
     GOTO L5
    L4
-   FRAME FULL [io/github/jamsesso/jsonlogic/compiler/classfile/gen/Rule_e00804a788f1a3a1 java/lang/Object java/lang/Double java/lang/Double java/lang/Object java/lang/Object java/lang/Object java/lang/Double] []
+   FRAME FULL [io/github/jamsesso/jsonlogic/compiler/classfile/gen/Rule_e00804a788f1a3a1 java/lang/Object java/lang/Double java/lang/Double java/lang/Object java/lang/Object java/lang/Object] []
     ACONST_NULL
    L5
    FRAME SAME1 java/lang/Double
     ARETURN
     MAXSTACK = 4
-    MAXLOCALS = 8
+    MAXLOCALS = 7

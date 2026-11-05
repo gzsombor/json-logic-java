@@ -80,12 +80,24 @@
   [
     {"if":[false,1,{"filter":[1]}]},
     {},
+    "$.filter",
+    "filter expects exactly 2 arguments"
+  ],
+  [
+    {"if":[{"var":"x"},1,{"filter":[1]}]},
+    {},
     "$.if[2].filter",
     "filter expects exactly 2 arguments"
   ],
   [
     {"if":[false,1,true,{"filter":[1]}]},
     {},
+    "$.filter",
+    "filter expects exactly 2 arguments"
+  ],
+  [
+    {"if":[{"var":"x"},1,{"var":"y"},{"filter":[1]}]},
+    {"y":true},
     "$.if[3].filter",
     "filter expects exactly 2 arguments"
   ],
@@ -110,6 +122,12 @@
   [
     {"and":[true,{"log":[]}]},
     {},
+    "$.log",
+    "log operator requires exactly 1 argument"
+  ],
+  [
+    {"and":[{"var":"t"},{"log":[]}]},
+    {"t":true},
     "$.and[1].log",
     "log operator requires exactly 1 argument"
   ],

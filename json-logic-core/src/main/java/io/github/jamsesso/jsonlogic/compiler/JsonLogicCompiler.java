@@ -72,7 +72,8 @@ public final class JsonLogicCompiler {
    * <p>A constant is read like a data key, with {@code {"var": "name"}}, and shadows a data key of the same name. A
    * dotted key reads inside a constant: {@code {"var": "config.limit"}} reads the {@code limit} entry of the
    * constant {@code config}. Strings, numbers, booleans and {@code null} are inlined into the compiled code; any
-   * other value is passed to the rule as is. Only {@code var} reads with a literal key are bound, so a dynamic key
+   * other value is passed to the rule as is. The parts of the rule that no longer depend on the data are evaluated
+   * at compile time, see {@link #parse(String, Map)}. Only {@code var} reads with a literal key are bound, so a dynamic key
    * ({@code {"var": {"cat": [...]}}}) or {@code missing} still look at the data only.
    *
    * @throws JsonLogicParseException if {@code json} is not a valid rule
@@ -80,12 +81,26 @@ public final class JsonLogicCompiler {
    *     resolved inside its constant
    */
   public JsonLogicRule compile(String json, Map<String, ?> constants) throws JsonLogicParseException {
-    Objects.requireNonNull(constants, "constants");
-    final JsonLogicNode ast = ConstantBinder.bind(JsonLogicParser.parse(json), constants);
+    final JsonLogicNode ast = parse(json, constants);
     final CompiledRule compiledRule = implementation != null
         ? implementation.compile(json, ast)
         : data -> evaluator.evaluate(ast, data);
     return new JsonLogicRule(json, compiledRule);
+  }
+
+  /**
+   * Returns the tree that {@link #compile(String, Map)} hands to the compiler implementation: the parsed rule with
+   * {@code constants} bound, and every part that does not depend on the data evaluated (constant folding). With
+   * {@code {"environment": "prod"}}, {@code {"if": [{"==": [{"var": "environment"}, "prod"]}, "a", "b"]}} becomes
+   * the literal {@code "a"}. Built-in operations replaced by a custom one, {@code log} and the {@code missing}
+   * operations are never folded.
+   *
+   * @throws JsonLogicParseException if {@code json} is not a valid rule
+   * @throws JsonLogicCompilationException if a dotted key cannot be resolved inside its constant
+   */
+  public JsonLogicNode parse(String json, Map<String, ?> constants) throws JsonLogicParseException {
+    Objects.requireNonNull(constants, "constants");
+    return ConstantFolder.fold(ConstantBinder.bind(JsonLogicParser.parse(json), constants), evaluator);
   }
 
   /**

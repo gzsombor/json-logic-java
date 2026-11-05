@@ -1647,8 +1647,13 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
       return true;
     }
 
+    // A number literal is always numeric: it needs neither a local, nor a check, nor a conversion.
     final int[] objectSlots = new int[effectiveArgs.size()];
     for (int i = 0; i < effectiveArgs.size(); i++) {
+      if (effectiveArgs.get(i) instanceof JsonLogicNumber) {
+        objectSlots[i] = -1;
+        continue;
+      }
       objectSlots[i] = allocateLocalSlot(1);
       emitRequiredNode(codeBuilder, effectiveArgs.get(i), "." + operator + "[" + i + "]");
       codeBuilder.astore(objectSlots[i]);
@@ -1657,14 +1662,21 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     final Label nullLabel = codeBuilder.newLabel();
     final Label endLabel = codeBuilder.newLabel();
     for (int objectSlot : objectSlots) {
+      if (objectSlot < 0) {
+        continue;
+      }
       codeBuilder.aload(objectSlot).ifnull(nullLabel);
       codeBuilder.aload(objectSlot).invokestatic(CD_RULE_HELPERS, "isNumeric", MethodTypeDesc.of(CD_boolean, CD_Object));
       codeBuilder.ifeq(nullLabel);
     }
 
     for (int i = 0; i < objectSlots.length; i++) {
-      codeBuilder.aload(objectSlots[i]);
-      codeBuilder.invokestatic(CD_RULE_HELPERS, "toDouble", MethodTypeDesc.of(ClassDesc.ofDescriptor("D"), CD_Object));
+      if (objectSlots[i] < 0) {
+        codeBuilder.ldc(((JsonLogicNumber) effectiveArgs.get(i)).getValue());
+      } else {
+        codeBuilder.aload(objectSlots[i]);
+        codeBuilder.invokestatic(CD_RULE_HELPERS, "toDouble", MethodTypeDesc.of(ClassDesc.ofDescriptor("D"), CD_Object));
+      }
       if (i == 0 && "-".equals(operator) && effectiveArgs.size() == 1) {
         codeBuilder.dneg();
         break;

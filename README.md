@@ -229,6 +229,8 @@ assert rule.evaluate(Map.of("name", "Sam")).equals("Hello, Sam");
 
 Strings, numbers, booleans and `null` are inlined into the compiled code; any other value (a list, a map, any object) is passed to the rule as is. A dotted key reads inside a constant: with the constant `config` set to `Map.of("limit", 5)`, `{"var": "config.limit"}` is `5`. Only `var` reads with a literal key are bound: a computed key (`{"var": {"cat": [...]}}`) and `missing`/`missing_some` still only see the data. Inside the body of a `reduce`, `current` and `accumulator` always refer to the iteration.
 
+The parts of a rule that no longer depend on the data are evaluated at compile time (constant folding). With the constant `environment` set to `"prod"`, `{"if": [{"==": [{"var": "environment"}, "prod"]}, "Hello World", "Hello Testers"]}` compiles to the literal `"Hello World"`. Custom operations, overridden built-ins and `log` are never folded. `compiler.parse(json, constants)` returns the folded rule, so you can inspect it.
+
 There is a `truthy` static method that mimics the truthy-ness rules of Javascript:
 
 ```java

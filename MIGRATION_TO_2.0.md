@@ -27,6 +27,7 @@ Object result = jsonLogic.apply("{\"*\": [{\"var\": \"x\"}, 2]}", Map.of("x", 10
 | `new JsonLogicEvaluator(expressions)` | `JsonLogicEvaluator.withOperations(expressions)` (see the note below) |
 | `evaluator.addOperation(expression)` | removed, pass the operations to `withOperations(...)` |
 | — | new: constants, `compiler.compile(json, Map.of("name", value))` |
+| — | new: `compiler.parse(json, constants)` returns the constant-folded rule |
 
 ## Custom operations
 
@@ -160,6 +161,15 @@ rule.evaluate(Map.of("role", "owner")); // true
 - Inside a `reduce` body, `current` and `accumulator` always refer to the iteration, never to a constant.
 
 The same rule string can be compiled with different constants. Each call returns an independent `JsonLogicRule`.
+
+### Constant folding
+
+Every rule, with or without constants, is simplified at compile time: operations on literals are evaluated, and
+`if`, `and` and `or` drop the branches a literal rules out. `{"if": [{"==": [{"var": "env"}, "prod"]}, "a", "b"]}`
+with the constant `env = "prod"` compiles to `"a"`. Use `compiler.parse(json, constants)` to see the folded rule.
+
+The results don't change, but the JSON path of an error refers to the folded rule: `{"if": [false, 1, {"filter": [1]}]}`
+now fails at `$.filter` instead of `$.if[2].filter`.
 
 ## Low-level API: `JsonLogicEvaluator`
 

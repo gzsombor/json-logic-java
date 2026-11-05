@@ -1,5 +1,10 @@
 package io.github.jamsesso.jsonlogic.compiler;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.reflect.TypeToken;
+import io.github.jamsesso.jsonlogic.ast.JsonLogicParseException;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicParser;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -13,6 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -21,6 +27,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * Parametrized golden-file test: for every *.json scenario under
  * src/test/resources/scenarios/ (and its error/ subdirectory) the generator
  * output must exactly match the sibling *.java file.
+ *
+ * <p>The scenarios under scenarios/constants/ show the constant folding: each one is a
+ * {@code {"rule": ..., "constants": {...}}} object, and the rule is compiled with the constants bound.
  */
 public class RuleSourceGeneratorScenarioTest {
 
@@ -28,6 +37,7 @@ public class RuleSourceGeneratorScenarioTest {
     List<Object[]> params = new ArrayList<>();
     addScenariosFrom("scenarios", params);
     addScenariosFrom("scenarios/error", params);
+    addScenariosFrom("scenarios/constants", params);
     return params.stream();
   }
 
@@ -49,7 +59,9 @@ public class RuleSourceGeneratorScenarioTest {
   @MethodSource("scenarios")
   public void generatedSourceMatchesFixture(String scenarioName, Path jsonPath, Path javaPath) throws Exception {
     String json = new String(Files.readAllBytes(jsonPath), StandardCharsets.UTF_8).trim();
-    JsonLogicNode node = JsonLogicParser.parse(json);
+    JsonLogicNode node = "constants".equals(jsonPath.getParent().getFileName().toString())
+        ? parseWithConstants(json)
+        : JsonLogicParser.parse(json);
     RuleSourceGenerator generator = new RuleSourceGenerator();
     String actualSource = generator.generate(node, "TestRule");
 
@@ -64,6 +76,14 @@ public class RuleSourceGeneratorScenarioTest {
         expectedSource.stripTrailing(),
         actualSource.stripTrailing(),
         "Generated source mismatch for scenario: " + scenarioName);
+  }
+
+  private static JsonLogicNode parseWithConstants(String scenarioJson) throws JsonLogicParseException {
+    final JsonObject scenario = JsonParser.parseString(scenarioJson).getAsJsonObject();
+    final Map<String, Object> constants = new Gson().fromJson(
+        scenario.get("constants"), new TypeToken<Map<String, Object>>() {}.getType());
+    return JsonLogicCompiler.builder().compilation(false).build()
+        .parse(scenario.get("rule").toString(), constants);
   }
 
   private static Path toSourcePath(Path buildPath) {

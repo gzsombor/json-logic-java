@@ -1,0 +1,1 @@
+{"rule":{"if":[{"==":[{"var":"environment"},"prod"]},"Hello World","Hello Testers"]},"constants":{"environment":"test"}}

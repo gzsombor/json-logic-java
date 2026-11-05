@@ -1,0 +1,1 @@
+{"rule":{"in":[{"var":"environment"},{"var":"allowed"}]},"constants":{"environment":"prod","allowed":["prod","staging"]}}

@@ -1,0 +1,5 @@
+// apply (Ljava/lang/Object;)Ljava/lang/Object;
+    GETSTATIC java/lang/Boolean.FALSE : Ljava/lang/Boolean;
+    ARETURN
+    MAXSTACK = 1
+    MAXLOCALS = 2

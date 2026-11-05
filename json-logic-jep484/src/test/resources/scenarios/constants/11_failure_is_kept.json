@@ -1,0 +1,1 @@
+{"rule":{"if":[{"var":"strict"},{"<":[{"var":"limit"}]},"lenient"]},"constants":{"strict":true,"limit":5}}

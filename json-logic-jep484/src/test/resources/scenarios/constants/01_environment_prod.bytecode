@@ -1,0 +1,5 @@
+// apply (Ljava/lang/Object;)Ljava/lang/Object;
+    LDC "Hello World"
+    ARETURN
+    MAXSTACK = 1
+    MAXLOCALS = 2
