@@ -1,0 +1,1 @@
+{"and":[{"starts_with":[{"var":"url"},"https://"]},{"ends_with":[{"var":"url"},".json"]}]}

@@ -619,6 +619,8 @@ public final class RuleSourceGenerator {
       case "cat": return emitCat(args, pre, dataExpr, opPath);
       case "substr": return emitSubstr(op, args, pre, dataExpr, opPath, path);
       case "in":  return emitIn(op, args, pre, dataExpr, opPath, path);
+      case "starts_with": return emitStringExtension("startsWith", op, args, pre, dataExpr, opPath, path);
+      case "ends_with": return emitStringExtension("endsWith", op, args, pre, dataExpr, opPath, path);
       case "missing": return emitMissing(args, pre, dataExpr, opPath);
       case "missing_some": return emitMissingSome(op, pre, dataExpr, opPath, path);
       case "reduce": return emitReduceExpression(op, pre, dataExpr, opPath);
@@ -1544,6 +1546,17 @@ public final class RuleSourceGenerator {
     }
     // Variable, nested operation, or array — value is only known at runtime.
     return "catStr(" + emitExpression(node, pre, dataExpr, path) + ")";
+  }
+
+  // ---- extensions ----
+
+  /** Compiles a two argument extension operation; any other argument count is left to the interpreter. */
+  private String emitStringExtension(String helper, JsonLogicOperation op, JsonLogicArray args,
+                                     StringBuilder pre, String dataExpr, String opPath, String path) {
+    if (args.size() != 2) {
+      return emitFallback(op, pre, dataExpr, path);
+    }
+    return helper + "(" + arg(args, 0, pre, dataExpr, opPath) + ", " + arg(args, 1, pre, dataExpr, opPath) + ")";
   }
 
   // ---- substr ----

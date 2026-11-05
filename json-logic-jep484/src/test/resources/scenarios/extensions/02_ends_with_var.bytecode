@@ -1,0 +1,13 @@
+// apply (Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 1
+    LDC "file"
+    ACONST_NULL
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 1
+    LDC "suffix"
+    ACONST_NULL
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.endsWith (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Boolean;
+    ARETURN
+    MAXSTACK = 4
+    MAXLOCALS = 2

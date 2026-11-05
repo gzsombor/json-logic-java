@@ -1,0 +1,31 @@
+// apply (Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 1
+    LDC "id"
+    ACONST_NULL
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    LDC "usr_"
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.startsWith (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Boolean;
+    INVOKESTATIC io/github/jamsesso/jsonlogic/JsonLogic.truthy (Ljava/lang/Object;)Z
+    IFEQ L0
+    LDC "user"
+    GOTO L1
+   L0
+   FRAME SAME
+    ALOAD 1
+    LDC "id"
+    ACONST_NULL
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    LDC "_svc"
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.endsWith (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Boolean;
+    INVOKESTATIC io/github/jamsesso/jsonlogic/JsonLogic.truthy (Ljava/lang/Object;)Z
+    IFEQ L2
+    LDC "service"
+    GOTO L1
+   L2
+   FRAME SAME
+    LDC "other"
+   L1
+   FRAME SAME1 java/lang/String
+    ARETURN
+    MAXSTACK = 3
+    MAXLOCALS = 2

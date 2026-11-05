@@ -7,6 +7,7 @@ import com.google.gson.reflect.TypeToken;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicParseException;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicParser;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
+import io.github.jamsesso.jsonlogic.evaluator.JsonLogicEvaluator;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -17,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -28,6 +30,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * src/test/resources/scenarios/ (and its error/ subdirectory) the generator
  * output must exactly match the sibling *.java file.
  *
+ * <p>The scenarios under scenarios/extensions/ are generated with every {@link Extension} enabled.
+ *
  * <p>The scenarios under scenarios/constants/ show the constant folding: each one is a
  * {@code {"rule": ..., "constants": {...}}} object, and the rule is compiled with the constants bound.
  */
@@ -38,6 +42,7 @@ public class RuleSourceGeneratorScenarioTest {
     addScenariosFrom("scenarios", params);
     addScenariosFrom("scenarios/error", params);
     addScenariosFrom("scenarios/constants", params);
+    addScenariosFrom("scenarios/extensions", params);
     return params.stream();
   }
 
@@ -62,7 +67,9 @@ public class RuleSourceGeneratorScenarioTest {
     JsonLogicNode node = "constants".equals(jsonPath.getParent().getFileName().toString())
         ? parseWithConstants(json)
         : JsonLogicParser.parse(json);
-    RuleSourceGenerator generator = new RuleSourceGenerator();
+    RuleSourceGenerator generator = "extensions".equals(jsonPath.getParent().getFileName().toString())
+        ? new RuleSourceGenerator(JsonLogicEvaluator.withOperations(List.of(), EnumSet.allOf(Extension.class))::isOverridden)
+        : new RuleSourceGenerator();
     String actualSource = generator.generate(node, "TestRule");
 
     if (!Files.exists(javaPath)) {

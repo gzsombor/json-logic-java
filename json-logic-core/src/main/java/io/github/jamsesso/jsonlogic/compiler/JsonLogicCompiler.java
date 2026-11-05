@@ -9,6 +9,7 @@ import io.github.jamsesso.jsonlogic.evaluator.expressions.PreEvaluatedArgumentsE
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.logging.Logger;
 
@@ -134,6 +136,7 @@ public final class JsonLogicCompiler {
   /** Configures a {@link JsonLogicCompiler}. A builder can be reused; each {@link #build()} returns a new compiler. */
   public static final class Builder {
     private final List<JsonLogicExpression> operations = new ArrayList<>();
+    private final Set<Extension> extensions = EnumSet.noneOf(Extension.class);
     private boolean compilation = true;
     private boolean strict;
     private boolean fallbackEnabled = true;
@@ -153,6 +156,15 @@ public final class JsonLogicCompiler {
         throw new IllegalArgumentException("The 'var' operation cannot be replaced");
       }
       operations.add(expression);
+      return this;
+    }
+
+    /**
+     * Enables a built-in {@link Extension}. Operations registered with {@code addOperation} take precedence over
+     * the operations of an extension of the same name.
+     */
+    public Builder enableExtension(Extension extension) {
+      extensions.add(Objects.requireNonNull(extension, "extension"));
       return this;
     }
 
@@ -210,7 +222,7 @@ public final class JsonLogicCompiler {
     }
 
     public JsonLogicCompiler build() {
-      final JsonLogicEvaluator evaluator = JsonLogicEvaluator.withOperations(operations);
+      final JsonLogicEvaluator evaluator = JsonLogicEvaluator.withOperations(operations, extensions);
       if (!compilation) {
         return new JsonLogicCompiler(evaluator, null);
       }

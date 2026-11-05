@@ -5,6 +5,7 @@ import io.github.jamsesso.jsonlogic.ast.JsonLogicArray;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicBoolean;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicConstant;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
+import io.github.jamsesso.jsonlogic.compiler.Extension;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNumber;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicObject;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicOperation;
@@ -35,11 +36,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 public class JsonLogicEvaluator {
 
@@ -50,7 +53,7 @@ public class JsonLogicEvaluator {
 
   private static final Map<String, JsonLogicExpression> BUILT_IN_EXPRESSIONS = builtInExpressions();
 
-  private static final JsonLogicEvaluator DEFAULTS = new JsonLogicEvaluator(Collections.emptyMap());
+  private static final JsonLogicEvaluator DEFAULTS = new JsonLogicEvaluator(Collections.emptyMap(), Collections.emptySet());
 
   /**
    * Registered custom operations only: new operators and replacements of built-in ones. The built-ins are never
@@ -58,8 +61,12 @@ public class JsonLogicEvaluator {
    */
   private final Map<String, JsonLogicExpression> overrides;
 
-  private JsonLogicEvaluator(Map<String, JsonLogicExpression> overrides) {
+  /** The enabled extensions, whose operations are registered in {@link #overrides} unless a custom one replaced them. */
+  private final Set<Extension> extensions;
+
+  private JsonLogicEvaluator(Map<String, JsonLogicExpression> overrides, Set<Extension> extensions) {
     this.overrides = overrides;
+    this.extensions = extensions;
   }
 
   /** Returns an evaluator with the built-in operations only. */
@@ -78,7 +85,23 @@ public class JsonLogicEvaluator {
 
   /** See {@link #withOperations(JsonLogicExpression...)}. */
   public static JsonLogicEvaluator withOperations(Collection<? extends JsonLogicExpression> operations) {
+    return withOperations(operations, Collections.emptySet());
+  }
+
+  /**
+   * Returns an evaluator with the built-in operations, the operations of the enabled {@code extensions}, and
+   * {@code operations}. A custom operation replaces the operation of an extension of the same name, which the
+   * compilers can tell apart from the extension itself, see {@link #isOverridden(String)}.
+   */
+  public static JsonLogicEvaluator withOperations(
+      Collection<? extends JsonLogicExpression> operations, Set<Extension> extensions) {
+    final Set<Extension> enabled = extensions.isEmpty()
+        ? Collections.emptySet()
+        : Collections.unmodifiableSet(EnumSet.copyOf(extensions));
     final Map<String, JsonLogicExpression> overrides = new HashMap<>();
+    for (Extension extension : enabled) {
+      overrides.put(extension.operation().key(), extension.operation());
+    }
     for (JsonLogicExpression operation : operations) {
       final String operator = operation.key();
       if (BUILT_IN_EXPRESSIONS.get(operator) == operation) {
@@ -87,7 +110,7 @@ public class JsonLogicEvaluator {
         overrides.put(operator, operation);
       }
     }
-    return overrides.isEmpty() ? DEFAULTS : new JsonLogicEvaluator(Collections.unmodifiableMap(overrides));
+    return overrides.isEmpty() ? DEFAULTS : new JsonLogicEvaluator(Collections.unmodifiableMap(overrides), enabled);
   }
 
   public boolean hasOperation(String operator) {
@@ -97,10 +120,15 @@ public class JsonLogicEvaluator {
   /**
    * Returns {@code true} when {@code operator} names a built-in operation whose implementation was replaced by a
    * custom expression. Compilers must not emit their native code for such an operator, but call the registered
-   * expression instead.
+   * expression instead. The same goes for the operator of an {@link Extension} that is not enabled, or whose
+   * operation was replaced by a custom expression: only an enabled extension has native code.
    */
   public boolean isOverridden(String operator) {
-    return BUILT_IN_EXPRESSIONS.containsKey(operator) && overrides.containsKey(operator);
+    if (BUILT_IN_EXPRESSIONS.containsKey(operator)) {
+      return overrides.containsKey(operator);
+    }
+    final Extension extension = Extension.forOperator(operator);
+    return extension != null && !(extensions.contains(extension) && overrides.get(operator) == extension.operation());
   }
 
   /** Returns the expression for {@code operator}: a registered override first, else the built-in, else null. */

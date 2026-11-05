@@ -235,6 +235,25 @@ public class RuleSourceGeneratorTest {
   }
 
   @Test
+  public void enabledExtensionIsCompiledNatively() throws Exception {
+    final String ruleJson = "{\"and\":[{\"starts_with\":[{\"var\":\"a\"},\"x\"]},{\"ends_with\":[{\"var\":\"a\"},\"y\"]}]}";
+    final String source = new RuleSourceGenerator(op -> false).generate(JsonLogicParser.parse(ruleJson), "TestRule");
+
+    assertTrue(source.contains("startsWith("));
+    assertTrue(source.contains("endsWith("));
+    assertFalse(source.contains("fallback.evaluate"));
+  }
+
+  @Test
+  public void extensionOperatorThatIsNotEnabledIsDelegatedToTheInterpreter() throws Exception {
+    final String ruleJson = "{\"starts_with\":[{\"var\":\"a\"},\"x\"]}";
+    final String source = new RuleSourceGenerator(op -> true).generate(JsonLogicParser.parse(ruleJson), "TestRule");
+
+    assertFalse(source.contains("startsWith("));
+    assertTrue(source.contains("fallback.evaluate"));
+  }
+
+  @Test
   public void reduceIsCompiledNatively() throws Exception {
     final String ruleJson = "{\"reduce\":[{\"var\":\"items\"},{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]},0]}";
     final var generator = new RuleSourceGenerator();

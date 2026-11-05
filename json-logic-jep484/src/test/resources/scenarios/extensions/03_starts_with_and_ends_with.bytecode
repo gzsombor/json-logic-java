@@ -1,0 +1,22 @@
+// apply (Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 1
+    LDC "url"
+    ACONST_NULL
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    LDC "https://"
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.startsWith (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Boolean;
+    DUP
+    INVOKESTATIC io/github/jamsesso/jsonlogic/JsonLogic.truthy (Ljava/lang/Object;)Z
+    IFEQ L0
+    POP
+    ALOAD 1
+    LDC "url"
+    ACONST_NULL
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    LDC ".json"
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.endsWith (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Boolean;
+   L0
+   FRAME SAME1 java/lang/Boolean
+    ARETURN
+    MAXSTACK = 3
+    MAXLOCALS = 2

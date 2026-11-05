@@ -1,0 +1,11 @@
+// apply (Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 0
+    GETFIELD io/github/jamsesso/jsonlogic/compiler/classfile/gen/Rule_fd43e75ec5150ebc.fallback : Lio/github/jamsesso/jsonlogic/evaluator/JsonLogicEvaluator;
+    ALOAD 0
+    GETFIELD io/github/jamsesso/jsonlogic/compiler/classfile/gen/Rule_fd43e75ec5150ebc.ast : Lio/github/jamsesso/jsonlogic/ast/JsonLogicNode;
+    ALOAD 1
+    LDC ""
+    INVOKEVIRTUAL io/github/jamsesso/jsonlogic/evaluator/JsonLogicEvaluator.evaluate (Lio/github/jamsesso/jsonlogic/ast/JsonLogicNode;Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;
+    ARETURN
+    MAXSTACK = 4
+    MAXLOCALS = 2

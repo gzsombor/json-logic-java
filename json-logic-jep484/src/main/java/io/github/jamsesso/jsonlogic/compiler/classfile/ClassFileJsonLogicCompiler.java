@@ -758,6 +758,9 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
         return emitSubstr(codeBuilder, args);
       case "in":
         return emitIn(codeBuilder, args);
+      case "starts_with":
+      case "ends_with":
+        return emitStringExtension(codeBuilder, operation);
       case "missing":
         return emitMissing(codeBuilder, args);
       case "missing_some":
@@ -1010,6 +1013,25 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     } finally {
       currentPath = previousPath;
     }
+  }
+
+  /** Compiles a two argument extension operation; any other argument count is left to the interpreter. */
+  private boolean emitStringExtension(CodeBuilder codeBuilder, JsonLogicOperation operation) {
+    final JsonLogicArray args = operation.getArguments();
+    if (args.size() != 2) {
+      return emitFallbackOperation(codeBuilder, operation);
+    }
+    if (!allSupported(args)) {
+      return false;
+    }
+    final String operator = operation.getOperator();
+    emitRequiredNode(codeBuilder, args.get(0), "." + operator + "[0]");
+    emitRequiredNode(codeBuilder, args.get(1), "." + operator + "[1]");
+    codeBuilder.invokestatic(
+        CD_RULE_HELPERS,
+        "starts_with".equals(operator) ? "startsWith" : "endsWith",
+        MethodTypeDesc.of(CD_BOOLEAN, CD_Object, CD_Object));
+    return true;
   }
 
   private boolean emitIn(CodeBuilder codeBuilder, JsonLogicArray args) {
@@ -1949,6 +1971,9 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
           return args.size() < 2 || args.size() > 3 || allSupported(args);
         case "in":
           return args.size() < 2 || (isSupported(args.get(0)) && isSupported(args.get(1)));
+        case "starts_with":
+        case "ends_with":
+          return args.size() != 2 || allSupported(args);
         case "missing":
           return allSupported(args);
         case "missing_some":

@@ -1,0 +1,10 @@
+// apply (Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 1
+    LDC "name"
+    ACONST_NULL
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    LDC "abc"
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.startsWith (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Boolean;
+    ARETURN
+    MAXSTACK = 3
+    MAXLOCALS = 2

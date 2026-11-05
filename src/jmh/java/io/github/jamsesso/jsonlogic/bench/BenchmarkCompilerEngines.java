@@ -17,17 +17,23 @@ final class BenchmarkCompilerEngines {
   }
 
   static JsonLogicCompiler compilerFor(String compilerEngine) {
-    switch (compilerEngine) {
+    return builderFor(compilerEngine).build();
+  }
+
+  /** An unbuilt compiler configuration for {@code engine}, for benchmarks that register operations or extensions. */
+  static JsonLogicCompiler.Builder builderFor(String engine) {
+    switch (engine) {
+      case "interpreter":
+        return JsonLogicCompiler.builder().compilation(false);
       case "javac":
-        return JsonLogicCompiler.builder().provider(new JavacJsonLogicCompilerProvider()).strict(true).build();
+        return JsonLogicCompiler.builder().provider(new JavacJsonLogicCompilerProvider()).strict(true);
       case "jep484":
         return JsonLogicCompiler.builder()
             .provider(new ClassFileJsonLogicCompilerProvider())
             .strict(true)
-            .fallbackEnabled(false)
-            .build();
+            .fallbackEnabled(false);
       default:
-        throw new IllegalArgumentException("Unknown compiler engine: " + compilerEngine);
+        throw new IllegalArgumentException("Unknown compiler engine: " + engine);
     }
   }
 }

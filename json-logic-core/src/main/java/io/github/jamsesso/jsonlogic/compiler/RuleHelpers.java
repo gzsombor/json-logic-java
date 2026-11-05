@@ -275,6 +275,16 @@ public final class RuleHelpers {
     return result.toString();
   }
 
+  /** The {@link Extension#STARTS_WITH} operation: {@code null} unless both arguments are strings. */
+  public static Boolean startsWith(Object value, Object prefix) {
+    return value instanceof String && prefix instanceof String ? ((String) value).startsWith((String) prefix) : null;
+  }
+
+  /** The {@link Extension#ENDS_WITH} operation: {@code null} unless both arguments are strings. */
+  public static Boolean endsWith(Object value, Object suffix) {
+    return value instanceof String && suffix instanceof String ? ((String) value).endsWith((String) suffix) : null;
+  }
+
   public static boolean in(Object needle, Object haystack) {
     if (haystack instanceof String) {
       return needle != null && ((String) haystack).contains(needle.toString());
