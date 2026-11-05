@@ -70,17 +70,12 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
   private static final ClassDesc CD_HASH_SET = ClassDesc.of(HashSet.class.getName());
   private static final ClassDesc CD_LINKED_HASH_MAP = ClassDesc.of(LinkedHashMap.class.getName());
   private static final ClassDesc CD_LIST = ClassDesc.of(List.class.getName());
-  private static final ClassDesc CD_LOOKUP = ClassDesc.of("java.lang.invoke.MethodHandles$Lookup");
   private static final ClassDesc CD_MAP = ClassDesc.of(Map.class.getName());
   private static final ClassDesc CD_MAP_HELPERS = ClassDesc.of(MapHelpers.class.getName());
-  private static final ClassDesc CD_METHOD_TYPE = ClassDesc.of("java.lang.invoke.MethodType");
   private static final ClassDesc CD_RULE_HELPERS = ClassDesc.of(RuleHelpers.class.getName());
   private static final ClassDesc CD_SET = ClassDesc.of(Set.class.getName());
-  private static final ClassDesc CD_STRING_BUILDER = ClassDesc.of(StringBuilder.class.getName());
   private static final ClassDesc CD_STRING_CONCAT_FACTORY = ClassDesc.of("java.lang.invoke.StringConcatFactory");
-  private static final MethodTypeDesc MTD_STRING_CONCAT_BOOTSTRAP = MethodTypeDesc.of(
-      CD_CALL_SITE, CD_LOOKUP, CD_String, CD_METHOD_TYPE, CD_String);
-  private static final ClassDesc CD_OBJECT_ARRAY = CD_Object.arrayType();
+    private static final ClassDesc CD_OBJECT_ARRAY = CD_Object.arrayType();
   /** Dispatch name of an operation that is evaluated by the fallback interpreter; matches no built-in. */
   private static final String INTERPRETED_OPERATOR = "";
 

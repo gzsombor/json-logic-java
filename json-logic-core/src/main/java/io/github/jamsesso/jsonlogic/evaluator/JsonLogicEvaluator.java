@@ -2,7 +2,6 @@ package io.github.jamsesso.jsonlogic.evaluator;
 
 import io.github.jamsesso.jsonlogic.JsonLogicException;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicArray;
-import io.github.jamsesso.jsonlogic.ast.JsonLogicBoolean;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicConstant;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
 import io.github.jamsesso.jsonlogic.compiler.Extension;
