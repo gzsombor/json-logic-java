@@ -39,7 +39,7 @@ public class JsonLogicCompilerProviderLoadingTest {
     try (URLClassLoader loader = new URLClassLoader(
         new URL[] {tempDir.toUri().toURL()}, getClass().getClassLoader())) {
       Thread.currentThread().setContextClassLoader(loader);
-      JsonLogicCompiler compiler = new JsonLogicCompiler((JsonLogicEvaluator) null, true);
+      JsonLogicCompiler compiler = JsonLogicCompiler.builder().strict(true).build();
       assertTrue(compiler.isStrictMode(), "the working provider must have been used");
       assertEquals(1, WorkingProvider.created);
     } finally {

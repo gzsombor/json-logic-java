@@ -1,13 +1,9 @@
 package io.github.jamsesso.jsonlogic.bench;
 
 import io.github.jamsesso.jsonlogic.JsonLogic;
-import io.github.jamsesso.jsonlogic.compiler.JavacJsonLogicCompiler;
+import io.github.jamsesso.jsonlogic.compiler.JavacJsonLogicCompilerProvider;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompiler;
-import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompilerImplementation;
-import io.github.jamsesso.jsonlogic.compiler.classfile.ClassFileJsonLogicCompiler;
-import io.github.jamsesso.jsonlogic.evaluator.JsonLogicEvaluator;
-import java.util.Collections;
-import java.util.function.Function;
+import io.github.jamsesso.jsonlogic.compiler.classfile.ClassFileJsonLogicCompilerProvider;
 
 final class BenchmarkCompilerEngines {
 
@@ -17,21 +13,19 @@ final class BenchmarkCompilerEngines {
     if ("interpreter".equals(engine)) {
       return new JsonLogic(false);
     }
-    return JsonLogic.withCompiler(compilerFactoryFor(engine));
+    return new JsonLogic(compilerFor(engine));
   }
 
   static JsonLogicCompiler compilerFor(String compilerEngine) {
-    final JsonLogicEvaluator evaluator = new JsonLogicEvaluator(Collections.emptyList());
-    return new JsonLogicCompiler(compilerFactoryFor(compilerEngine).apply(evaluator));
-  }
-
-  private static Function<JsonLogicEvaluator, JsonLogicCompilerImplementation> compilerFactoryFor(
-      String compilerEngine) {
     switch (compilerEngine) {
       case "javac":
-        return evaluator -> new JavacJsonLogicCompiler(evaluator, true);
+        return JsonLogicCompiler.builder().provider(new JavacJsonLogicCompilerProvider()).strict(true).build();
       case "jep484":
-        return evaluator -> new ClassFileJsonLogicCompiler(evaluator, true, false);
+        return JsonLogicCompiler.builder()
+            .provider(new ClassFileJsonLogicCompilerProvider())
+            .strict(true)
+            .fallbackEnabled(false)
+            .build();
       default:
         throw new IllegalArgumentException("Unknown compiler engine: " + compilerEngine);
     }

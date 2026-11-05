@@ -2,10 +2,8 @@ package io.github.jamsesso.jsonlogic.bench;
 
 import io.github.jamsesso.jsonlogic.JsonLogic;
 import io.github.jamsesso.jsonlogic.JsonLogicException;
-import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
-import io.github.jamsesso.jsonlogic.ast.JsonLogicParser;
-import io.github.jamsesso.jsonlogic.compiler.CompiledRule;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompiler;
+import io.github.jamsesso.jsonlogic.compiler.JsonLogicRule;
 import static io.github.jamsesso.jsonlogic.bench.BenchmarkCompilerEngines.compilerFor;
 import static io.github.jamsesso.jsonlogic.bench.BenchmarkCompilerEngines.jsonLogicFor;
 import java.util.HashMap;
@@ -42,7 +40,6 @@ public class JmhCompilationBreakEvenBenchmark {
   private JsonLogic compiled;
   private JsonLogicCompiler compiler;
   private String ruleJson;
-  private JsonLogicNode ruleAst;
   private Map<String, Object> data;
 
   @Setup(Level.Trial)
@@ -65,8 +62,6 @@ public class JmhCompilationBreakEvenBenchmark {
         throw new IllegalArgumentException("Unknown rule shape: " + ruleShape);
     }
 
-    ruleAst = JsonLogicParser.parse(ruleJson);
-
     // Populate parse/compile caches so evaluation benchmarks measure steady-state cost only.
     interpreter.apply(ruleJson, data);
     compiled.apply(ruleJson, data);
@@ -82,9 +77,10 @@ public class JmhCompilationBreakEvenBenchmark {
     return compiled.apply(ruleJson, data);
   }
 
+  /** Includes parsing the rule, which costs a few microseconds against the 0.1-15 ms of compilation. */
   @Benchmark
-  public CompiledRule coldCompile() {
-    return compiler.compile(ruleJson, ruleAst);
+  public JsonLogicRule coldCompile() throws JsonLogicException {
+    return compiler.compile(ruleJson);
   }
 
   private void setupFiveClauses() {

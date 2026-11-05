@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
 import java.util.Map;
 
 public final class CompilerClassDump {
@@ -27,7 +26,7 @@ public final class CompilerClassDump {
         : args[0];
     final Path outputDir = Path.of(args[1]);
     final JsonLogicNode ast = JsonLogicParser.parse(ruleJson);
-    final JsonLogicEvaluator evaluator = new JsonLogicEvaluator(Collections.emptyList());
+    final JsonLogicEvaluator evaluator = JsonLogicEvaluator.defaults();
 
     writeClasses(
         outputDir.resolve("javac"),

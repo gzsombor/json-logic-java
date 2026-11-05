@@ -1,53 +1,96 @@
 package io.github.jamsesso.jsonlogic.compiler;
 
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
+import io.github.jamsesso.jsonlogic.ast.JsonLogicParseException;
+import io.github.jamsesso.jsonlogic.ast.JsonLogicParser;
 import io.github.jamsesso.jsonlogic.evaluator.JsonLogicEvaluator;
+import io.github.jamsesso.jsonlogic.evaluator.JsonLogicExpression;
+import io.github.jamsesso.jsonlogic.evaluator.expressions.PreEvaluatedArgumentsExpression;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
-import java.util.ServiceConfigurationError;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
+import java.util.function.Function;
+import java.util.logging.Logger;
 
-/** Discovers and delegates to the best available JSON Logic compiler implementation. */
+/**
+ * Turns JSON Logic rules into {@link JsonLogicRule}s, using the best compiler implementation available on the
+ * classpath, or the tree-walking interpreter when compilation is disabled or unavailable.
+ *
+ * <pre>{@code
+ * JsonLogicCompiler compiler = JsonLogicCompiler.builder()
+ *     .addOperation("greet", args -> "Hello, " + args[0] + "!")
+ *     .build();
+ * JsonLogicRule rule = compiler.compile("{\"greet\": [{\"var\": \"name\"}]}", Map.of("name", "Sam"));
+ * rule.evaluate(null); // "Hello, Sam!"
+ * }</pre>
+ *
+ * <p>Instances are immutable and thread safe. The operations are fixed when the compiler is built; registering an
+ * operation under the name of a built-in one (for example {@code "+"}) replaces the built-in in the interpreter and in
+ * the compiled code.
+ */
 public final class JsonLogicCompiler {
+  private static final Logger LOG = Logger.getLogger(JsonLogicCompiler.class.getName());
 
+  private final JsonLogicEvaluator evaluator;
+  /** {@code null} when rules are evaluated by the interpreter. */
   private final JsonLogicCompilerImplementation implementation;
 
-  /**
-   * Creates a compiler backed by the highest priority implementation available on the classpath.
-   *
-   * @param fallbackEvaluator used as the fallback for operators that are not natively compiled
-   * @throws IllegalStateException if no compiler implementation is available
-   */
-  public JsonLogicCompiler(JsonLogicEvaluator fallbackEvaluator) {
-    this(fallbackEvaluator, false, true);
-  }
-
-  public JsonLogicCompiler(JsonLogicEvaluator fallbackEvaluator, boolean strictMode) {
-    this(fallbackEvaluator, strictMode, true);
-  }
-
-  public JsonLogicCompiler(JsonLogicEvaluator fallbackEvaluator, boolean strictMode, boolean fallbackEnabled) {
-    this(loadProvider(fallbackEvaluator, strictMode, fallbackEnabled));
-  }
-
-  public JsonLogicCompiler(JsonLogicCompilerImplementation implementation) {
+  private JsonLogicCompiler(JsonLogicEvaluator evaluator, JsonLogicCompilerImplementation implementation) {
+    this.evaluator = evaluator;
     this.implementation = implementation;
   }
 
-  private static JsonLogicCompilerImplementation loadProvider(
-      JsonLogicEvaluator fallbackEvaluator, boolean strictMode, boolean fallbackEnabled) {
-    return selectProvider(discoverProviders())
-            .map(provider -> provider.create(fallbackEvaluator, strictMode, fallbackEnabled))
-            .orElseThrow(() -> new IllegalStateException(
-                    "No JSON Logic compiler implementation is available on the classpath."));
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  /** Returns {@code true} if a rule that cannot be compiled fails instead of falling back to the interpreter. */
+  public boolean isStrictMode() {
+    return implementation != null && implementation.isStrictMode();
+  }
+
+  /** Returns {@code true} if rules are compiled, {@code false} if they are evaluated by the interpreter. */
+  public boolean isCompilationEnabled() {
+    return implementation != null;
+  }
+
+  /** Compiles a rule that uses no constants. */
+  public JsonLogicRule compile(String json) throws JsonLogicParseException {
+    return compile(json, Collections.emptyMap());
   }
 
   /**
-   * Finds every {@link JsonLogicCompilerProvider} registered on the classpath,just those that are compiled for a newer JVM
-   * are skipped.
+   * Compiles a rule, binding {@code constants} into it.
+   *
+   * <p>A constant is read like a data key, with {@code {"var": "name"}}, and shadows a data key of the same name. A
+   * dotted key reads inside a constant: {@code {"var": "config.limit"}} reads the {@code limit} entry of the
+   * constant {@code config}. Strings, numbers, booleans and {@code null} are inlined into the compiled code; any
+   * other value is passed to the rule as is. Only {@code var} reads with a literal key are bound, so a dynamic key
+   * ({@code {"var": {"cat": [...]}}}) or {@code missing} still look at the data only.
+   *
+   * @throws JsonLogicParseException if {@code json} is not a valid rule
+   * @throws JsonLogicCompilationException if the rule cannot be compiled in strict mode, or a dotted key cannot be
+   *     resolved inside its constant
+   */
+  public JsonLogicRule compile(String json, Map<String, ?> constants) throws JsonLogicParseException {
+    Objects.requireNonNull(constants, "constants");
+    final JsonLogicNode ast = ConstantBinder.bind(JsonLogicParser.parse(json), constants);
+    final CompiledRule compiledRule = implementation != null
+        ? implementation.compile(json, ast)
+        : data -> evaluator.evaluate(ast, data);
+    return new JsonLogicRule(json, compiledRule);
+  }
+
+  /**
+   * Finds every {@link JsonLogicCompilerProvider} registered on the classpath. Providers that cannot be loaded, for
+   * example because they are compiled for a newer JVM, are skipped.
    */
   public static List<JsonLogicCompilerProvider> discoverProviders() {
     List<JsonLogicCompilerProvider> result = new ArrayList<>();
@@ -73,13 +116,110 @@ public final class JsonLogicCompiler {
         .max(Comparator.comparingInt(JsonLogicCompilerProvider::priority));
   }
 
-  /** Returns {@code true} if strict compilation mode is enabled. */
-  public boolean isStrictMode() {
-    return implementation.isStrictMode();
-  }
+  /** Configures a {@link JsonLogicCompiler}. A builder can be reused; each {@link #build()} returns a new compiler. */
+  public static final class Builder {
+    private final List<JsonLogicExpression> operations = new ArrayList<>();
+    private boolean compilation = true;
+    private boolean strict;
+    private boolean fallbackEnabled = true;
+    private JsonLogicCompilerProvider provider;
 
-  /** Returns a {@link CompiledRule} for {@code ast}. */
-  public CompiledRule compile(String ruleJson, JsonLogicNode ast) throws JsonLogicCompilationException {
-    return implementation.compile(ruleJson, ast);
+    private Builder() {}
+
+    /**
+     * Registers an operation. An operation registered under the name of a built-in one replaces it, and of two
+     * operations with the same name the one registered last wins.
+     *
+     * @throws IllegalArgumentException if the operation is named {@code var}, which is handled by the parser
+     */
+    public Builder addOperation(JsonLogicExpression expression) {
+      Objects.requireNonNull(expression, "expression");
+      if ("var".equals(expression.key())) {
+        throw new IllegalArgumentException("The 'var' operation cannot be replaced");
+      }
+      operations.add(expression);
+      return this;
+    }
+
+    /** Registers an operation that receives its arguments already evaluated. */
+    public Builder addOperation(String name, Function<Object[], Object> function) {
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(function, "function");
+      return addOperation(new PreEvaluatedArgumentsExpression() {
+        @Override
+        public Object evaluate(List arguments, Object data, String jsonPath) {
+          return function.apply(arguments.toArray());
+        }
+
+        @Override
+        public String key() {
+          return name;
+        }
+      });
+    }
+
+    /**
+     * Enables (default) or disables compilation. When disabled, or when no compiler implementation is available,
+     * rules are evaluated by the tree-walking interpreter.
+     */
+    public Builder compilation(boolean enabled) {
+      this.compilation = enabled;
+      return this;
+    }
+
+    /**
+     * In strict mode a rule that cannot be compiled fails with a {@link JsonLogicCompilationException} instead of
+     * being evaluated by the interpreter. Disabled by default.
+     */
+    public Builder strict(boolean strict) {
+      this.strict = strict;
+      return this;
+    }
+
+    /**
+     * Allows (default) the compiled code to hand the parts of a rule it cannot compile natively to the interpreter.
+     * Implementations that compile every operation may ignore it.
+     */
+    public Builder fallbackEnabled(boolean fallbackEnabled) {
+      this.fallbackEnabled = fallbackEnabled;
+      return this;
+    }
+
+    /**
+     * Uses {@code provider} instead of the highest priority provider found on the classpath. Its failures are not
+     * caught.
+     */
+    public Builder provider(JsonLogicCompilerProvider provider) {
+      this.provider = Objects.requireNonNull(provider, "provider");
+      return this;
+    }
+
+    public JsonLogicCompiler build() {
+      final JsonLogicEvaluator evaluator = JsonLogicEvaluator.withOperations(operations);
+      if (!compilation) {
+        return new JsonLogicCompiler(evaluator, null);
+      }
+      if (provider != null) {
+        return new JsonLogicCompiler(evaluator, provider.create(evaluator, strict, fallbackEnabled));
+      }
+      return new JsonLogicCompiler(evaluator, discoverImplementation(evaluator));
+    }
+
+    private JsonLogicCompilerImplementation discoverImplementation(JsonLogicEvaluator evaluator) {
+      final String problem;
+      final Optional<JsonLogicCompilerProvider> selected = selectProvider(discoverProviders());
+      if (selected.isPresent()) {
+        try {
+          return selected.get().create(evaluator, strict, fallbackEnabled);
+        } catch (IllegalStateException e) {
+          problem = e.getMessage();
+        }
+      } else {
+        problem = "No JSON Logic compiler implementation is available on the classpath.";
+      }
+      LOG.warning("Compilation is unavailable. Rules will be evaluated by the interpreter. "
+          + "To suppress this warning, disable compilation (" + problem + ')');
+      return null;
+    }
   }
 }

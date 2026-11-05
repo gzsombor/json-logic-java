@@ -5,5 +5,6 @@ public enum JsonLogicNodeType {
   VARIABLE,
   ARRAY,
   OBJECT,
-  OPERATION
+  OPERATION,
+  CONSTANT
 }

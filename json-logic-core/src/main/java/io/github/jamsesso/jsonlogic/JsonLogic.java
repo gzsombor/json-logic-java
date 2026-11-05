@@ -1,32 +1,23 @@
 package io.github.jamsesso.jsonlogic;
 
-import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
-import io.github.jamsesso.jsonlogic.ast.JsonLogicParser;
-import io.github.jamsesso.jsonlogic.compiler.CompiledRule;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompiler;
-import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompilerImplementation;
-import io.github.jamsesso.jsonlogic.evaluator.JsonLogicEvaluator;
-import io.github.jamsesso.jsonlogic.evaluator.JsonLogicExpression;
-import io.github.jamsesso.jsonlogic.evaluator.expressions.PreEvaluatedArgumentsExpression;
+import io.github.jamsesso.jsonlogic.compiler.JsonLogicRule;
 
 import java.lang.reflect.Array;
 import java.util.Collection;
-import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
-import java.util.logging.Logger;
 
+/**
+ * Evaluates JSON Logic rules given as strings, compiling each distinct rule once and caching it. Thread safe.
+ *
+ * <p>To register custom operations, or to replace built-in ones, configure a {@link JsonLogicCompiler} and pass it
+ * to {@link #JsonLogic(JsonLogicCompiler)}.
+ */
 public final class JsonLogic {
-  private static final Logger LOG = Logger.getLogger(JsonLogic.class.getName());
-
-  private final Map<String, Rule> ruleCache = new ConcurrentHashMap<>();
-  private final JsonLogicEvaluator evaluator = new JsonLogicEvaluator();
-
-  /**
-   * Non-null when compilation is enabled (default). Pass {@code false} to {@link #JsonLogic(boolean)} to disable.
-   */
-  private JsonLogicCompiler compiler;
+  private final Map<String, JsonLogicRule> ruleCache = new ConcurrentHashMap<>();
+  private final JsonLogicCompiler compiler;
 
   public JsonLogic() {
     this(true);
@@ -37,29 +28,16 @@ public final class JsonLogic {
   }
 
   public JsonLogic(boolean enableCompilation, boolean strictCompilation) {
-    if (enableCompilation) {
-      try {
-        this.compiler = new JsonLogicCompiler(evaluator, strictCompilation);
-      } catch (IllegalStateException e) {
-        LOG.warning("Compilation is unavailable. "
-            + "Rules will be evaluated by the interpreter. "
-            + "To suppress this warning, use new JsonLogic(false) (" + e.getMessage() + ')');
-        this.compiler = null;
-      }
-    }
+    this(JsonLogicCompiler.builder().compilation(enableCompilation).strict(strictCompilation).build());
   }
 
-  JsonLogic(Function<JsonLogicEvaluator, JsonLogicCompilerImplementation> compilerFactory) {
-    this.compiler = new JsonLogicCompiler(compilerFactory.apply(evaluator));
-  }
-
-  public static JsonLogic withCompiler(Function<JsonLogicEvaluator, JsonLogicCompilerImplementation> compilerFactory) {
-    return new JsonLogic(compilerFactory);
+  public JsonLogic(JsonLogicCompiler compiler) {
+    this.compiler = Objects.requireNonNull(compiler, "compiler");
   }
 
   /** Returns {@code true} if strict compilation mode is enabled. */
   public boolean isStrictCompilation() {
-    return compiler != null ? compiler.isStrictMode() : false;
+    return compiler.isStrictMode();
   }
 
   public static boolean truthy(Object value) {
@@ -110,39 +88,22 @@ public final class JsonLogic {
     return true;
   }
 
-  public JsonLogic addOperation(String name, Function<Object[], Object> function) {
-    return addOperation(new PreEvaluatedArgumentsExpression() {
-      @Override
-      public Object evaluate(List arguments, Object data, String jsonPath) {
-        return function.apply(arguments.toArray());
-      }
-
-      @Override
-      public String key() {
-        return name;
-      }
-    });
-  }
-
-  public JsonLogic addOperation(JsonLogicExpression expression) {
-    evaluator.addOperation(expression);
-    ruleCache.clear();
-    return this;
-  }
-
-  /** Returns {@code true} if compilation is currently enabled. */
+  /** Returns {@code true} if compilation is enabled. */
   public boolean isCompilationEnabled() {
-    return compiler != null;
+    return compiler.isCompilationEnabled();
+  }
+
+  /** Returns the compiler that turns the rules passed to {@link #apply} into {@link JsonLogicRule}s. */
+  public JsonLogicCompiler getCompiler() {
+    return compiler;
   }
 
   public Object apply(String json, Object data) throws JsonLogicException {
-    Rule rule;
+    JsonLogicRule rule;
     try {
       rule = ruleCache.computeIfAbsent(json, k -> {
         try {
-          final JsonLogicNode ast = JsonLogicParser.parse(k);
-          final CompiledRule compiledRule = compiler == null ? null : compiler.compile(k, ast);
-          return new Rule(ast, compiledRule);
+          return compiler.compile(k);
         } catch (JsonLogicException e) {
           throw new RuntimeException(e);
         }
@@ -152,34 +113,6 @@ public final class JsonLogic {
       throw e;
     }
 
-    return rule.evaluate(data, evaluator);
-  }
-
-  private static final class Rule {
-    private final JsonLogicNode ast;
-    private final CompiledRule compiledRule;
-
-    private Rule(JsonLogicNode ast, CompiledRule compiledRule) {
-      this.ast = ast;
-      this.compiledRule = compiledRule;
-    }
-
-    Object evaluate(Object data, JsonLogicEvaluator fallbackEvaluator) throws JsonLogicException {
-      if (compiledRule != null) {
-        try {
-          return compiledRule.apply(data);
-        } catch (JsonLogicException e) {
-          e.prependPartialJsonPath("$");
-          throw e;
-        }
-      }
-
-      try {
-        return fallbackEvaluator.evaluate(ast, data);
-      } catch (JsonLogicException e) {
-        e.prependPartialJsonPath("$");
-        throw e;
-      }
-    }
+    return rule.evaluate(data);
   }
 }

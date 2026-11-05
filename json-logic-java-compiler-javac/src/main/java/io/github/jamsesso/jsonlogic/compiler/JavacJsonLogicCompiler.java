@@ -55,7 +55,7 @@ public final class JavacJsonLogicCompiler implements JsonLogicCompilerImplementa
   public CompiledRule compile(String ruleJson, JsonLogicNode ast) throws JsonLogicCompilationException {
     final String className = classNameFor(ruleJson);
     final String qualifiedName = RuleSourceGenerator.GEN_PACKAGE + "." + className;
-    final var generator = new RuleSourceGenerator();
+    final var generator = new RuleSourceGenerator(fallbackEvaluator::isOverridden);
     final String source = generator.generate(ast, className);
     final List<JsonLogicNode> fallbackNodes = generator.getFallbackNodes();
 
@@ -107,7 +107,7 @@ public final class JavacJsonLogicCompiler implements JsonLogicCompilerImplementa
   public Map<String, byte[]> compileClassBytes(String ruleJson, JsonLogicNode ast) {
     final String className = classNameFor(ruleJson);
     final String qualifiedName = RuleSourceGenerator.GEN_PACKAGE + "." + className;
-    final String source = new RuleSourceGenerator().generate(ast, className);
+    final String source = new RuleSourceGenerator(fallbackEvaluator::isOverridden).generate(ast, className);
     final Map<String, byte[]> classBytes = compileSource(qualifiedName, source, ruleJson);
     if (classBytes == null) {
       throw new JsonLogicCompilationException("Javac errors during compilation for rule: " + ruleJson);

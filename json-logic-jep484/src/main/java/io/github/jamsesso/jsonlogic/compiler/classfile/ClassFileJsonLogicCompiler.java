@@ -3,6 +3,7 @@ package io.github.jamsesso.jsonlogic.compiler.classfile;
 import static java.lang.constant.ConstantDescs.CD_Object;
 import static java.lang.constant.ConstantDescs.CD_String;
 import static java.lang.constant.ConstantDescs.CD_boolean;
+import static java.lang.constant.ConstantDescs.CD_void;
 import static java.lang.constant.ConstantDescs.INIT_NAME;
 import static java.lang.constant.ConstantDescs.MTD_void;
 import static java.lang.constant.ConstantDescs.ofCallsiteBootstrap;
@@ -10,6 +11,7 @@ import static java.lang.constant.ConstantDescs.ofCallsiteBootstrap;
 import io.github.jamsesso.jsonlogic.JsonLogic;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicArray;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicBoolean;
+import io.github.jamsesso.jsonlogic.ast.JsonLogicConstant;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNull;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNumber;
@@ -39,6 +41,7 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +80,9 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
   private static final ClassDesc CD_STRING_CONCAT_FACTORY = ClassDesc.of("java.lang.invoke.StringConcatFactory");
   private static final MethodTypeDesc MTD_STRING_CONCAT_BOOTSTRAP = MethodTypeDesc.of(
       CD_CALL_SITE, CD_LOOKUP, CD_String, CD_METHOD_TYPE, CD_String);
+  private static final ClassDesc CD_OBJECT_ARRAY = CD_Object.arrayType();
+  /** Dispatch name of an operation that is evaluated by the fallback interpreter; matches no built-in. */
+  private static final String INTERPRETED_OPERATOR = "";
 
   private final JsonLogicEvaluator fallbackEvaluator;
   private final boolean fallbackEnabled;
@@ -85,6 +91,8 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
   private String currentPath;
   private Map<String, BodyMethod> bodyMethodsByPath;
   private Map<String, StaticSetField> staticSetFieldsByKey;
+  // Index of each constant node in the generated class's 'constants' array.
+  private Map<JsonLogicConstant, Integer> constantIndexes;
   private int nextLocalSlot;
   // Local variable slots of 'accumulator' and 'current' while a reduce body method is being emitted, else null.
   private Map<String, Integer> reduceVariableSlots;
@@ -125,8 +133,9 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
           Thread.currentThread().getContextClassLoader(), Map.of(qualifiedName, classBytes));
       final Class<?> clazz = loader.loadClass(qualifiedName);
       final Constructor<?> constructor = clazz.getConstructor(
-          JsonLogicEvaluator.class, JsonLogicNode.class, String.class);
-      return (CompiledRule) constructor.newInstance(fallbackEvaluator, ast, ruleJson);
+          JsonLogicEvaluator.class, JsonLogicNode.class, String.class, Object[].class);
+      final Object[] constants = collectConstants(ast).stream().map(JsonLogicConstant::getValue).toArray();
+      return (CompiledRule) constructor.newInstance(fallbackEvaluator, ast, ruleJson, constants);
     } catch (InvocationTargetException e) {
       return handleFailure(ruleJson, ast, e.getCause());
     } catch (Exception e) {
@@ -142,9 +151,14 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     return Map.of(qualifiedName, generateClass(generatedClass, ast));
   }
 
-  byte[] generateClass(ClassDesc generatedClass, JsonLogicNode ast) {
+  // Code generation keeps its state in fields, so compilations of different rules must not overlap.
+  synchronized byte[] generateClass(ClassDesc generatedClass, JsonLogicNode ast) {
     final List<BodyMethod> bodyMethods = collectBodyMethods(ast);
     final List<StaticSetField> staticSetFields = collectStaticSetFields(ast);
+    constantIndexes = new IdentityHashMap<>();
+    for (JsonLogicConstant constant : collectConstants(ast)) {
+      constantIndexes.put(constant, constantIndexes.size());
+    }
     bodyMethodsByPath = new HashMap<>();
     for (BodyMethod bodyMethod : bodyMethods) {
       bodyMethodsByPath.put(bodyMethod.path, bodyMethod);
@@ -160,10 +174,10 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
           .withField("fallback", CD_JSON_LOGIC_EVALUATOR, Modifier.PRIVATE | Modifier.FINAL)
           .withField("ast", CD_JSON_LOGIC_NODE, Modifier.PRIVATE | Modifier.FINAL)
           .withField("ruleJson", CD_String, Modifier.PRIVATE | Modifier.FINAL)
+          .withField("constants", CD_OBJECT_ARRAY, Modifier.PRIVATE | Modifier.FINAL)
           .withMethodBody(
             INIT_NAME,
-            MethodTypeDesc.ofDescriptor("(Lio/github/jamsesso/jsonlogic/evaluator/JsonLogicEvaluator;"
-                + "Lio/github/jamsesso/jsonlogic/ast/JsonLogicNode;Ljava/lang/String;)V"),
+            MethodTypeDesc.of(CD_void, CD_JSON_LOGIC_EVALUATOR, CD_JSON_LOGIC_NODE, CD_String, CD_OBJECT_ARRAY),
             Modifier.PUBLIC,
             codeBuilder -> codeBuilder
                 .aload(0)
@@ -177,6 +191,9 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
                 .aload(0)
                 .aload(3)
                 .putfield(generatedClass, "ruleJson", CD_String)
+                .aload(0)
+                .aload(4)
+                .putfield(generatedClass, "constants", CD_OBJECT_ARRAY)
                 .return_())
           .withMethod(
             "apply",
@@ -333,14 +350,15 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
       final JsonLogicOperation operation = (JsonLogicOperation) node;
       final JsonLogicArray args = operation.getArguments();
       final String operator = operation.getOperator();
-      if (("some".equals(operator) || "none".equals(operator) || "filter".equals(operator) || "all".equals(operator))
+      final String dispatched = operatorOf(operation);
+      if (("some".equals(dispatched) || "none".equals(dispatched) || "filter".equals(dispatched) || "all".equals(dispatched))
           && args.size() == 2) {
         final long filterCount = bodyMethods.stream().filter(b -> b.predicate).count();
         bodyMethods.add(new BodyMethod("filter$" + filterCount, path + "." + operator + "[1]", args.get(1), true));
-      } else if ("map".equals(operator) && args.size() == 2 && isSupported(args.get(1))) {
+      } else if ("map".equals(dispatched) && args.size() == 2 && isSupported(args.get(1))) {
         final long mapCount = bodyMethods.stream().filter(b -> !b.predicate && !b.reduce).count();
         bodyMethods.add(new BodyMethod("collectionBody$" + mapCount, path + ".map[1]", args.get(1), false));
-      } else if ("reduce".equals(operator) && args.size() == 3 && allSupported(args) && isInlinableReduceBody(args.get(1))) {
+      } else if ("reduce".equals(dispatched) && args.size() == 3 && allSupported(args) && isInlinableReduceBody(args.get(1))) {
         final long reduceCount = bodyMethods.stream().filter(b -> b.reduce).count();
         bodyMethods.add(new BodyMethod("reduceBody$" + reduceCount, path + ".reduce[1]", args.get(1), false, true));
       }
@@ -364,17 +382,43 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     }
   }
 
-  private static List<StaticSetField> collectStaticSetFields(JsonLogicNode ast) {
+  /** Returns the constant nodes of {@code ast} in a fixed order, which is the order of the 'constants' array. */
+  private static List<JsonLogicConstant> collectConstants(JsonLogicNode ast) {
+    final List<JsonLogicConstant> constants = new ArrayList<>();
+    collectConstants(ast, constants);
+    return constants;
+  }
+
+  private static void collectConstants(JsonLogicNode node, List<JsonLogicConstant> constants) {
+    if (node instanceof JsonLogicConstant) {
+      constants.add((JsonLogicConstant) node);
+    } else if (node instanceof JsonLogicOperation) {
+      collectConstants(((JsonLogicOperation) node).getArguments(), constants);
+    } else if (node instanceof JsonLogicArray) {
+      for (JsonLogicNode element : (JsonLogicArray) node) {
+        collectConstants(element, constants);
+      }
+    } else if (node instanceof JsonLogicObject) {
+      for (JsonLogicNode value : ((JsonLogicObject) node).getEntries().values()) {
+        collectConstants(value, constants);
+      }
+    } else if (node instanceof JsonLogicVariable) {
+      collectConstants(((JsonLogicVariable) node).getKey(), constants);
+      collectConstants(((JsonLogicVariable) node).getDefaultValue(), constants);
+    }
+  }
+
+  private List<StaticSetField> collectStaticSetFields(JsonLogicNode ast) {
     final Map<String, StaticSetField> fieldsByKey = new LinkedHashMap<>();
     collectStaticSetFields(ast, fieldsByKey);
     return new ArrayList<>(fieldsByKey.values());
   }
 
-  private static void collectStaticSetFields(JsonLogicNode node, Map<String, StaticSetField> fieldsByKey) {
+  private void collectStaticSetFields(JsonLogicNode node, Map<String, StaticSetField> fieldsByKey) {
     if (node instanceof JsonLogicOperation) {
       final JsonLogicOperation operation = (JsonLogicOperation) node;
       final JsonLogicArray args = operation.getArguments();
-      if ("in".equals(operation.getOperator()) && args.size() == 2 && isPrimitiveLiteralArray(args.get(1))) {
+      if ("in".equals(operatorOf(operation)) && args.size() == 2 && isPrimitiveLiteralArray(args.get(1))) {
         final JsonLogicArray haystack = (JsonLogicArray) args.get(1);
         final String key = staticSetKey(haystack);
         if (!fieldsByKey.containsKey(key)) {
@@ -468,6 +512,14 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     if (ast instanceof JsonLogicOperation) {
       return emitOperation(codeBuilder, (JsonLogicOperation) ast);
     }
+    if (ast instanceof JsonLogicConstant) {
+      codeBuilder
+          .aload(0)
+          .getfield(currentGeneratedClass, "constants", CD_OBJECT_ARRAY)
+          .ldc(constantIndexes.get(ast))
+          .aaload();
+      return true;
+    }
     return false;
   }
 
@@ -539,9 +591,9 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
       }
     } else if (node instanceof JsonLogicOperation) {
       final JsonLogicOperation operation = (JsonLogicOperation) node;
-      final String operator = operation.getOperator();
+      final String operator = operatorOf(operation);
       if (!BUILTIN_OPERATORS.contains(operator)) {
-        return; // custom operations are evaluated by the interpreter, not by the generated code
+        return; // custom and overridden operations are evaluated by the interpreter, not by the generated code
       }
       final JsonLogicArray args = operation.getArguments();
       final boolean flowOperator = FLOW_OPERATORS.contains(operator);
@@ -661,9 +713,17 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     return true;
   }
 
+  /**
+   * Returns the operator to dispatch on when generating code for {@code operation}: its name, or
+   * {@link #INTERPRETED_OPERATOR} when a custom expression replaced the built-in, which sends it to the fallback.
+   */
+  private String operatorOf(JsonLogicOperation operation) {
+    return fallbackEvaluator.isOverridden(operation.getOperator()) ? INTERPRETED_OPERATOR : operation.getOperator();
+  }
+
   private boolean emitOperation(CodeBuilder codeBuilder, JsonLogicOperation operation) {
     final JsonLogicArray args = operation.getArguments();
-    switch (operation.getOperator()) {
+    switch (operatorOf(operation)) {
       case "==":
       case "!=":
       case "===":
@@ -763,7 +823,7 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
    */
   private boolean isInlinableReduceBody(JsonLogicNode node) {
     if (node instanceof JsonLogicNull || node instanceof JsonLogicBoolean
-        || node instanceof JsonLogicNumber || node instanceof JsonLogicString) {
+        || node instanceof JsonLogicNumber || node instanceof JsonLogicString || node instanceof JsonLogicConstant) {
       return true;
     }
     if (node instanceof JsonLogicArray) {
@@ -798,7 +858,7 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     }
     if (node instanceof JsonLogicOperation) {
       final JsonLogicOperation operation = (JsonLogicOperation) node;
-      return INLINABLE_REDUCE_OPERATORS.contains(operation.getOperator())
+      return INLINABLE_REDUCE_OPERATORS.contains(operatorOf(operation))
           && allInlinableReduceBody(operation.getArguments());
     }
     return false;
@@ -1426,7 +1486,7 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     final String previousPath = currentPath;
     currentPath = previousPath + path;
     try {
-      switch (operation.getOperator()) {
+      switch (operatorOf(operation)) {
         case "==":
         case "!=":
         case "===":
@@ -1738,7 +1798,8 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
         || node instanceof JsonLogicBoolean
         || node instanceof JsonLogicString
         || node instanceof JsonLogicVariable
-        || node instanceof JsonLogicArray) {
+        || node instanceof JsonLogicArray
+        || node instanceof JsonLogicConstant) {
       return true;
     }
     if (node instanceof JsonLogicOperation) {
@@ -1749,6 +1810,9 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
 
   private boolean isMathNumeric(JsonLogicNode node) {
     if (node instanceof JsonLogicNumber || node instanceof JsonLogicString) {
+      return true;
+    }
+    if (node instanceof JsonLogicConstant) {
       return true;
     }
     if (node instanceof JsonLogicVariable || node instanceof JsonLogicArray || node instanceof JsonLogicOperation) {
@@ -1814,7 +1878,8 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     if (ast instanceof JsonLogicNull
         || ast instanceof JsonLogicBoolean
         || ast instanceof JsonLogicNumber
-        || ast instanceof JsonLogicString) {
+        || ast instanceof JsonLogicString
+        || ast instanceof JsonLogicConstant) {
       return true;
     }
     if (ast instanceof JsonLogicArray) {
@@ -1836,7 +1901,7 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     if (ast instanceof JsonLogicOperation) {
       final JsonLogicOperation operation = (JsonLogicOperation) ast;
       final JsonLogicArray args = operation.getArguments();
-      switch (operation.getOperator()) {
+      switch (operatorOf(operation)) {
         case "==":
         case "!=":
         case "===":

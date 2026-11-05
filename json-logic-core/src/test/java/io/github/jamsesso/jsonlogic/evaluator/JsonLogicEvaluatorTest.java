@@ -10,7 +10,7 @@ public class JsonLogicEvaluatorTest {
 
   @Test
   public void shouldEvaluateBuiltInExpressionsByDefault() throws JsonLogicException {
-    JsonLogicEvaluator evaluator = new JsonLogicEvaluator();
+    JsonLogicEvaluator evaluator = JsonLogicEvaluator.defaults();
 
     Object result = evaluator.evaluate(JsonLogicParser.parse("{\"+\":[1,2]}"), null);
 

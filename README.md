@@ -180,16 +180,54 @@ double result = (double) jsonLogic.apply(expression, data);
 assert result == 20.0;
 ```
 
-You can add your own operations like so:
+Custom operations are registered on a `JsonLogicCompiler` builder, before the compiler is built:
 
 ```java
 // Register an operation.
-jsonLogic.addOperation("greet", (args) -> "Hello, " + args[0] + "!");
+JsonLogicCompiler compiler = JsonLogicCompiler.builder()
+    .addOperation("greet", (args) -> "Hello, " + args[0] + "!")
+    .build();
+JsonLogic jsonLogic = new JsonLogic(compiler);
 
 // Evaluate the result.
 String result = (String) jsonLogic.apply("{\"greet\": [\"Sam\"]}", null);
 assert "Hello, Sam!".equals(result);
 ```
+
+An operation registered under the name of a built-in one replaces it, in the interpreter and in the compiled code
+alike. For example, this makes `+` concatenate strings:
+
+```java
+JsonLogicCompiler compiler = JsonLogicCompiler.builder()
+    .addOperation("+", (args) -> String.valueOf(args[0]) + args[1])
+    .build();
+```
+
+Only `var` cannot be replaced, since the parser handles it. For full control, implement `JsonLogicExpression`, which receives the unevaluated arguments, and register it with `addOperation(JsonLogicExpression)`.
+
+The builder also configures compilation: `compilation(false)` uses the interpreter only, `strict(true)` makes a rule that cannot be compiled fail instead of falling back to the interpreter, and `provider(...)` picks a compiler implementation instead of the highest priority one on the classpath.
+
+### Compiling rules directly
+
+`JsonLogic` compiles and caches each rule string it is given. To manage compiled rules yourself, use the compiler directly; a `JsonLogicRule` is thread safe and can be evaluated any number of times:
+
+```java
+JsonLogicRule rule = compiler.compile("{\">\": [{\"var\": \"score\"}, 10]}");
+assert rule.evaluate(Map.of("score", 42)).equals(true);
+```
+
+### Constants
+
+Values that are known when the rule is compiled can be bound as constants. A rule reads a constant like a data key, with `var`, and the constant shadows any data key of the same name:
+
+```java
+JsonLogicRule rule = compiler.compile(
+    "{\"cat\": [{\"var\": \"greeting\"}, \", \", {\"var\": \"name\"}]}",
+    Map.of("greeting", "Hello"));
+assert rule.evaluate(Map.of("name", "Sam")).equals("Hello, Sam");
+```
+
+Strings, numbers, booleans and `null` are inlined into the compiled code; any other value (a list, a map, any object) is passed to the rule as is. A dotted key reads inside a constant: with the constant `config` set to `Map.of("limit", 5)`, `{"var": "config.limit"}` is `5`. Only `var` reads with a literal key are bound: a computed key (`{"var": {"cat": [...]}}`) and `missing`/`missing_some` still only see the data. Inside the body of a `reduce`, `current` and `accumulator` always refer to the iteration.
 
 There is a `truthy` static method that mimics the truthy-ness rules of Javascript:
 

@@ -1,13 +1,10 @@
 package io.github.jamsesso.jsonlogic.runner;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
-import io.github.jamsesso.jsonlogic.ast.JsonLogicParser;
-import io.github.jamsesso.jsonlogic.compiler.CompiledRule;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompilationException;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompiler;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompilerProvider;
-import io.github.jamsesso.jsonlogic.evaluator.JsonLogicEvaluator;
+import io.github.jamsesso.jsonlogic.compiler.JsonLogicRule;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -52,27 +49,23 @@ public final class JsonLogicRunner {
           + " (priority=" + selected.priority() + ")");
     }
 
-    JsonLogicEvaluator evaluator = new JsonLogicEvaluator();
-    JsonLogicNode ruleAst = JsonLogicParser.parse(ruleJson);
     ObjectMapper mapper = new ObjectMapper();
     Object data = mapper.readValue(dataJson, Object.class);
 
-    Object result;
+    JsonLogicRule rule;
     if (selected != null) {
-      JsonLogicCompiler compiler = new JsonLogicCompiler(
-          selected.create(evaluator, false, true));
       try {
-        CompiledRule compiledRule = compiler.compile(ruleJson, ruleAst);
-        System.out.println("Compiled : " + compiledRule.getClass().getName());
-        result = compiledRule.apply(data);
+        rule = JsonLogicCompiler.builder().provider(selected).build().compile(ruleJson);
+        System.out.println("Compiled : " + rule.getCompiledRule().getClass().getName());
       } catch (JsonLogicCompilationException e) {
         System.out.println("Compile failed: " + e.getMessage() + " — falling back to interpreter");
-        result = evaluator.evaluate(ruleAst, data);
+        rule = JsonLogicCompiler.builder().compilation(false).build().compile(ruleJson);
       }
     } else {
       System.out.println("Compiled : n/a");
-      result = evaluator.evaluate(ruleAst, data);
+      rule = JsonLogicCompiler.builder().compilation(false).build().compile(ruleJson);
     }
+    Object result = rule.evaluate(data);
 
     System.out.println("Result  : " + mapper.writeValueAsString(result));
   }

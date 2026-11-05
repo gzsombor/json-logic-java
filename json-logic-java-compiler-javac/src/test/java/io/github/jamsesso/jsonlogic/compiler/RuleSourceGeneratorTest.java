@@ -3,7 +3,6 @@ package io.github.jamsesso.jsonlogic.compiler;
 import io.github.jamsesso.jsonlogic.JsonLogic;
 import io.github.jamsesso.jsonlogic.JsonLogicException;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicParser;
-import io.github.jamsesso.jsonlogic.evaluator.JsonLogicEvaluator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -209,10 +208,30 @@ public class RuleSourceGeneratorTest {
 
   @Test
   public void customOperatorFallsBackToInterpreter() throws JsonLogicException {
-    JsonLogic withCustom = new JsonLogic();
-    withCustom.addOperation("double", args -> ((Number) args[0]).doubleValue() * 2);
+    JsonLogic withCustom = new JsonLogic(JsonLogicCompiler.builder()
+        .addOperation("double", args -> ((Number) args[0]).doubleValue() * 2)
+        .build());
 
     assertEquals(10.0, withCustom.apply("{\"double\":[5]}", null));
+  }
+
+  @Test
+  public void overriddenBuiltInIsDelegatedToTheInterpreter() throws Exception {
+    final String ruleJson = "{\"if\":[{\"==\":[{\"var\":\"a\"},1]},{\"+\":[{\"var\":\"a\"},2]},0]}";
+    final String source = new RuleSourceGenerator("+"::equals).generate(JsonLogicParser.parse(ruleJson), "TestRule");
+
+    assertTrue(source.contains("looseEq("), "'==' is not overridden and must stay compiled");
+    assertTrue(source.contains("fallback.evaluate(fallbackNodes[0]"), "'+' must be evaluated by the interpreter");
+    assertFalse(source.contains("isNumeric("), "no native arithmetic may be emitted for the overridden '+'");
+  }
+
+  @Test
+  public void reduceWithInterpretedBodyIsEvaluatedByTheInterpreter() throws Exception {
+    final String ruleJson = "{\"reduce\":[{\"var\":\"items\"},{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]},0]}";
+    final String source = new RuleSourceGenerator("+"::equals).generate(JsonLogicParser.parse(ruleJson), "TestRule");
+
+    assertFalse(source.contains("for (Object reduceItem_"), "the body cannot be inlined");
+    assertEquals(1, countOccurrences(source, "fallback.evaluate("), "the whole reduce must be one fallback");
   }
 
   @Test
@@ -284,10 +303,9 @@ public class RuleSourceGeneratorTest {
   @Test
   public void compiledRuleToStringContainsRuleJson() throws Exception {
     final String ruleJson = "{\"==\":[{\"var\":\"x\"},1]}";
-    final var evaluator = new JsonLogicEvaluator(java.util.Collections.emptyList());
-    final var compiler = new JsonLogicCompiler(new JavacJsonLogicCompiler(evaluator));
-    final var rule = compiler.compile(ruleJson, JsonLogicParser.parse(ruleJson));
+    final var compiler = JsonLogicCompiler.builder().provider(new JavacJsonLogicCompilerProvider()).build();
+    final var rule = compiler.compile(ruleJson);
 
-    assertEquals("CompiledRule(" + ruleJson + ")", rule.toString());
+    assertEquals("CompiledRule(" + ruleJson + ")", rule.getCompiledRule().toString());
   }
 }

@@ -3,6 +3,7 @@ package io.github.jamsesso.jsonlogic.evaluator;
 import io.github.jamsesso.jsonlogic.JsonLogicException;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicArray;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicBoolean;
+import io.github.jamsesso.jsonlogic.ast.JsonLogicConstant;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNumber;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicObject;
@@ -33,11 +34,12 @@ import io.github.jamsesso.jsonlogic.utils.ArrayLike;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
 public class JsonLogicEvaluator {
 
@@ -46,33 +48,76 @@ public class JsonLogicEvaluator {
    */
   private static final Object MISSING = new Object();
 
-  private final Map<String, JsonLogicExpression> expressions;
+  private static final Map<String, JsonLogicExpression> BUILT_IN_EXPRESSIONS = builtInExpressions();
 
-  public JsonLogicEvaluator() {
-    this(defaultExpressions());
+  private static final JsonLogicEvaluator DEFAULTS = new JsonLogicEvaluator(Collections.emptyMap());
+
+  /**
+   * Registered custom operations only: new operators and replacements of built-in ones. The built-ins are never
+   * copied here, a lookup checks this map first and falls back to {@link #BUILT_IN_EXPRESSIONS}.
+   */
+  private final Map<String, JsonLogicExpression> overrides;
+
+  private JsonLogicEvaluator(Map<String, JsonLogicExpression> overrides) {
+    this.overrides = overrides;
   }
 
-  public JsonLogicEvaluator(Collection<JsonLogicExpression> expressions) {
-    this.expressions = new ConcurrentHashMap<>();
+  /** Returns an evaluator with the built-in operations only. */
+  public static JsonLogicEvaluator defaults() {
+    return DEFAULTS;
+  }
 
-    for (JsonLogicExpression expression : expressions) {
-      addOperation(expression);
+  /**
+   * Returns an evaluator with the built-in operations plus {@code operations}. An operation replaces the built-in of
+   * the same name, a later operation replaces an earlier one. A built-in expression passed under its own name is not
+   * an override.
+   */
+  public static JsonLogicEvaluator withOperations(JsonLogicExpression... operations) {
+    return withOperations(Arrays.asList(operations));
+  }
+
+  /** See {@link #withOperations(JsonLogicExpression...)}. */
+  public static JsonLogicEvaluator withOperations(Collection<? extends JsonLogicExpression> operations) {
+    final Map<String, JsonLogicExpression> overrides = new HashMap<>();
+    for (JsonLogicExpression operation : operations) {
+      final String operator = operation.key();
+      if (BUILT_IN_EXPRESSIONS.get(operator) == operation) {
+        overrides.remove(operator);
+      } else {
+        overrides.put(operator, operation);
+      }
     }
-  }
-
-  public JsonLogicEvaluator(Map<String, JsonLogicExpression> expressions) {
-    this.expressions = new ConcurrentHashMap<>(expressions);
-  }
-
-  public void addOperation(JsonLogicExpression expression) {
-    expressions.put(expression.key(), expression);
+    return overrides.isEmpty() ? DEFAULTS : new JsonLogicEvaluator(Collections.unmodifiableMap(overrides));
   }
 
   public boolean hasOperation(String operator) {
-    return expressions.containsKey(operator);
+    return lookup(operator) != null;
   }
 
-  private static List<JsonLogicExpression> defaultExpressions() {
+  /**
+   * Returns {@code true} when {@code operator} names a built-in operation whose implementation was replaced by a
+   * custom expression. Compilers must not emit their native code for such an operator, but call the registered
+   * expression instead.
+   */
+  public boolean isOverridden(String operator) {
+    return BUILT_IN_EXPRESSIONS.containsKey(operator) && overrides.containsKey(operator);
+  }
+
+  /** Returns the expression for {@code operator}: a registered override first, else the built-in, else null. */
+  private JsonLogicExpression lookup(String operator) {
+    final JsonLogicExpression override = overrides.get(operator);
+    return override != null ? override : BUILT_IN_EXPRESSIONS.get(operator);
+  }
+
+  private static Map<String, JsonLogicExpression> builtInExpressions() {
+    final Map<String, JsonLogicExpression> result = new LinkedHashMap<>();
+    for (JsonLogicExpression expression : builtInExpressionList()) {
+      result.put(expression.key(), expression);
+    }
+    return Collections.unmodifiableMap(result);
+  }
+
+  private static List<JsonLogicExpression> builtInExpressionList() {
     return Arrays.asList(
         MathExpression.ADD,
         MathExpression.SUBTRACT,
@@ -143,6 +188,8 @@ public class JsonLogicEvaluator {
         return evaluate((JsonLogicArray) node, data);
       case OBJECT:
         return evaluate((JsonLogicObject) node, data);
+      case CONSTANT:
+        return ((JsonLogicConstant) node).getValue();
       default:
         return evaluate((JsonLogicOperation) node, data);
     }
@@ -335,7 +382,7 @@ public class JsonLogicEvaluator {
   }
 
   public Object evaluate(JsonLogicOperation operation, Object data) throws JsonLogicEvaluationException {
-    JsonLogicExpression handler = expressions.get(operation.getOperator());
+    JsonLogicExpression handler = lookup(operation.getOperator());
 
     if (handler == null) {
       throw new JsonLogicEvaluationException("Undefined operation '" + operation.getOperator() + "'");

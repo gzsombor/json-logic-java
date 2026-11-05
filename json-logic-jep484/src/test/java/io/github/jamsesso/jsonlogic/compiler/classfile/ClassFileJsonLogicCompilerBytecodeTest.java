@@ -66,7 +66,7 @@ public class ClassFileJsonLogicCompilerBytecodeTest {
   private static String disassemble(String ruleJson) throws Exception {
     final String className = ClassFileJsonLogicCompiler.classNameFor(ruleJson);
     final ClassDesc generatedClass = ClassDesc.of(ClassFileJsonLogicCompiler.GENERATED_PACKAGE, className);
-    final byte[] classBytes = new ClassFileJsonLogicCompiler(new JsonLogicEvaluator(), true, true)
+    final byte[] classBytes = new ClassFileJsonLogicCompiler(JsonLogicEvaluator.defaults(), true, true)
         .generateClass(generatedClass, JsonLogicParser.parse(ruleJson));
 
     final var classNode = new ClassNode();

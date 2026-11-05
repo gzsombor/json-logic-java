@@ -7,6 +7,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 
 /**
@@ -74,6 +75,12 @@ public final class RuleSourceGenerator {
   /** Package for all generated rule classes. */
   static final String GEN_PACKAGE = "io.github.jamsesso.jsonlogic.compiler.gen";
 
+  /** Dispatch name of an operation that is evaluated by the fallback interpreter; matches no built-in. */
+  private static final String INTERPRETED_OPERATOR = "";
+
+  /** Built-in operators that were replaced by a custom expression, and so must not be compiled natively. */
+  private final Predicate<String> overriddenOperators;
+
   /** Nodes that must be evaluated by the fallback interpreter, in insertion order. */
   private final List<JsonLogicNode> fallbackNodes = new ArrayList<>();
 
@@ -126,6 +133,19 @@ public final class RuleSourceGenerator {
   // Public API
   // -------------------------------------------------------------------------
 
+  /** Creates a generator that compiles every built-in operator natively. */
+  public RuleSourceGenerator() {
+    this(operator -> false);
+  }
+
+  /**
+   * Creates a generator that delegates the built-in operators matched by {@code overriddenOperators} to the fallback
+   * interpreter, so their custom replacement is used.
+   */
+  public RuleSourceGenerator(Predicate<String> overriddenOperators) {
+    this.overriddenOperators = overriddenOperators;
+  }
+
   public String generate(JsonLogicNode ast, String className) {
     final var body = new StringBuilder();
     topLevelFlowSeen = false;
@@ -135,9 +155,9 @@ public final class RuleSourceGenerator {
     emitStatement(ast, resultVar, body, "data", "");
     inlineSingleUseLazyVars(varPreamble, body);
     final boolean omitReturn = ast instanceof JsonLogicOperation
-        && isControlFlow(((JsonLogicOperation) ast).getOperator())
+        && isControlFlow(operatorOf((JsonLogicOperation) ast))
         && ((JsonLogicOperation) ast).getArguments().isEmpty()
-        && throwsOnEmptyArgs(((JsonLogicOperation) ast).getOperator());
+        && throwsOnEmptyArgs(operatorOf((JsonLogicOperation) ast));
 
     // Helper to determine if an operator throws when given empty arguments.
     // "and"/"or" throw; "if" sets result to null (doesn't throw).
@@ -210,7 +230,7 @@ public final class RuleSourceGenerator {
                              String dataExpr, String path) {
     if (node instanceof JsonLogicOperation) {
       final JsonLogicOperation op = (JsonLogicOperation) node;
-      switch (op.getOperator()) {
+      switch (operatorOf(op)) {
         case "if":
         case "?:":
           emitIf(op.getArguments(), targetVar, out, dataExpr, path + ".if");
@@ -293,9 +313,15 @@ public final class RuleSourceGenerator {
     if (node instanceof JsonLogicVariable) {
       return emitVariable((JsonLogicVariable) node, pre, dataExpr, path);
     }
+    if (node instanceof JsonLogicConstant) {
+      // The value has no literal form: the interpreter returns it from the node.
+      final int idx = fallbackNodes.size();
+      fallbackNodes.add(node);
+      return "fallback.evaluate(fallbackNodes[" + idx + "], " + dataExpr + ")";
+    }
     if (node instanceof JsonLogicOperation) {
       final JsonLogicOperation op = (JsonLogicOperation) node;
-      if (isControlFlow(op.getOperator())) {
+      if (isControlFlow(operatorOf(op))) {
         final String tmp = freshVar("ctrl");
         emitStatement(node, tmp, pre, dataExpr, path);
         return tmp;
@@ -303,6 +329,14 @@ public final class RuleSourceGenerator {
       return emitOperation(op, pre, dataExpr, path);
     }
     throw new IllegalArgumentException("Unsupported AST node: " + node.getClass().getName());
+  }
+
+  /**
+   * Returns the operator to dispatch on when generating code for {@code op}: its name, or
+   * {@link #INTERPRETED_OPERATOR} when a custom expression replaced the built-in, which sends it to the fallback.
+   */
+  private String operatorOf(JsonLogicOperation op) {
+    return overriddenOperators.test(op.getOperator()) ? INTERPRETED_OPERATOR : op.getOperator();
   }
 
   private static boolean isControlFlow(String op) {
@@ -315,13 +349,13 @@ public final class RuleSourceGenerator {
   }
 
   /** Returns true when a node is guaranteed to produce a primitive {@code boolean}. */
-  private static boolean isBooleanExpression(JsonLogicNode node) {
+  private boolean isBooleanExpression(JsonLogicNode node) {
     if (!(node instanceof JsonLogicOperation)) {
       return false;
     }
     final JsonLogicOperation op = (JsonLogicOperation) node;
     final int argc = op.getArguments().size();
-    switch (op.getOperator()) {
+    switch (operatorOf(op)) {
       case "!":  case "!!":
         // Only emit as boolean when exactly 1 arg; otherwise generated code throws directly.
         return argc == 1;
@@ -518,7 +552,7 @@ public final class RuleSourceGenerator {
     // opPath is always passed through javaStringLiteral() before being emitted into generated
     // source, so arbitrary operator strings cannot inject content into the generated Java.
     final String opPath = path + "." + operator;
-    switch (operator) {
+    switch (operatorOf(op)) {
       // equality: require exactly 2 args, otherwise emit the exception directly.
       case "==":
         if (args.size() != 2) {
@@ -848,7 +882,7 @@ public final class RuleSourceGenerator {
     final String ifTest;
     final boolean condIsBoolean = isBooleanExpression(condNode);
     final boolean condIsControlFlow = condNode instanceof JsonLogicOperation
-        && isControlFlow(((JsonLogicOperation) condNode).getOperator());
+        && isControlFlow(operatorOf((JsonLogicOperation) condNode));
     if (condIsBoolean && !condIsControlFlow) {
       // Pure boolean expression: inline directly — no local, no truthy()
       final var pre = new StringBuilder();
@@ -979,6 +1013,13 @@ public final class RuleSourceGenerator {
           .append(emitFailure("reduce expects exactly 3 arguments", path)).append(";\n");
       return;
     }
+    if (bodyUsesFallback(args.get(1))) {
+      // The inlined body reads 'current' and 'accumulator' from locals, but the fallback interpreter would read them
+      // from the data: only the interpreter can provide the per-iteration context, so it evaluates the whole reduce.
+      out.append("    Object ").append(targetVar).append(" = ")
+          .append(emitFallback(op, out, dataExpr, parentPath(path, "reduce"))).append(";\n");
+      return;
+    }
 
     needsArrayLike = true;
     final String arrayVar = freshVar("reduceArray");
@@ -1011,6 +1052,13 @@ public final class RuleSourceGenerator {
     out.append("      }\n");
     out.append("      ").append(targetVar).append(" = ").append(accumulatorVar).append(";\n");
     out.append("    }\n");
+  }
+
+  /** Returns {@code true} if the code generated for {@code body} would delegate any part of it to the interpreter. */
+  private boolean bodyUsesFallback(JsonLogicNode body) {
+    final RuleSourceGenerator probe = new RuleSourceGenerator(overriddenOperators);
+    probe.generate(body, "ReduceBodyProbe");
+    return !probe.fallbackNodes.isEmpty();
   }
 
   private String emitReduceExpression(JsonLogicOperation op, StringBuilder pre,
@@ -1080,7 +1128,7 @@ public final class RuleSourceGenerator {
    * double arithmetic — no JsonLogicArray literals, no single-non-literal-arg +/* that
    * MathExpression might unwrap at runtime.
    */
-  private static boolean isArithInlineable(JsonLogicNode node) {
+  private boolean isArithInlineable(JsonLogicNode node) {
     if (node instanceof JsonLogicNumber) {
       return true;
     }
@@ -1090,7 +1138,7 @@ public final class RuleSourceGenerator {
     }
     final JsonLogicOperation op = (JsonLogicOperation) node;
     final JsonLogicArray args = op.getArguments();
-    switch (op.getOperator()) {
+    switch (operatorOf(op)) {
       case "+": case "*":
         if (args.isEmpty()) {
           return true;
@@ -1167,7 +1215,7 @@ public final class RuleSourceGenerator {
       // path is the *positional* path of this node (e.g. "$.+[1]").
       // opBase appends this op's own name so children get full paths (e.g. "$.+[1].-[0]").
       final String opBase = path + "." + op.getOperator();
-      switch (op.getOperator()) {
+      switch (operatorOf(op)) {
         case "+": case "*":
           for (int i = 0; i < args.size(); i++) {
             collectArithLeaves(args.get(i), leaves, pre, dataExpr, opBase + "[" + i + "]");
@@ -1225,7 +1273,7 @@ public final class RuleSourceGenerator {
     if (node instanceof JsonLogicOperation) {
       final JsonLogicOperation op = (JsonLogicOperation) node;
       final JsonLogicArray args = op.getArguments();
-      switch (op.getOperator()) {
+      switch (operatorOf(op)) {
         case "+": {
           final String opBase = path + ".+";
           if (args.size() == 1) {
