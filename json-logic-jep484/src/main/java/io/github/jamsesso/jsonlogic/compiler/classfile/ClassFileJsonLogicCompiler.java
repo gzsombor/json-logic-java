@@ -1,5 +1,6 @@
 package io.github.jamsesso.jsonlogic.compiler.classfile;
 
+import static java.lang.constant.ConstantDescs.BSM_INVOKE;
 import static java.lang.constant.ConstantDescs.CD_Object;
 import static java.lang.constant.ConstantDescs.CD_String;
 import static java.lang.constant.ConstantDescs.CD_boolean;
@@ -31,7 +32,10 @@ import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
 import java.lang.classfile.attribute.ExceptionsAttribute;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.constant.DynamicCallSiteDesc;
+import java.lang.constant.DynamicConstantDesc;
+import java.lang.constant.MethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -44,6 +48,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Iterator;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -72,6 +77,12 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
   private static final ClassDesc CD_MAP_HELPERS = ClassDesc.of(MapHelpers.class.getName());
   private static final ClassDesc CD_METHOD_TYPE = ClassDesc.of("java.lang.invoke.MethodType");
   private static final ClassDesc CD_RULE_HELPERS = ClassDesc.of(RuleHelpers.class.getName());
+  private static final ClassDesc CD_STRING_ARRAY = CD_String.arrayType();
+  private static final MethodTypeDesc MTD_RESOLVE_VAR = MethodTypeDesc.of(CD_Object, CD_Object, CD_Object, CD_Object);
+  private static final MethodTypeDesc MTD_RESOLVE_VAR_PATH =
+      MethodTypeDesc.of(CD_Object, CD_Object, CD_STRING_ARRAY, CD_Object);
+  private static final DirectMethodHandleDesc MHD_SPLIT_VAR_PATH = MethodHandleDesc.ofMethod(
+      DirectMethodHandleDesc.Kind.STATIC, CD_RULE_HELPERS, "splitVarPath", MethodTypeDesc.of(CD_STRING_ARRAY, CD_String));
   private static final ClassDesc CD_SET = ClassDesc.of(Set.class.getName());
   private static final ClassDesc CD_STRING_BUILDER = ClassDesc.of(StringBuilder.class.getName());
   private static final ClassDesc CD_STRING_CONCAT_FACTORY = ClassDesc.of("java.lang.invoke.StringConcatFactory");
@@ -503,10 +514,8 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
       final String key = entry.getKey();
       final int valueSlot = allocateLocalSlot(1);
       if (alwaysEvaluated.contains(key)) {
-        codeBuilder.aload(1).ldc(key).aconst_null().invokestatic(
-            CD_RULE_HELPERS,
-            "resolveVarChecked",
-            MethodTypeDesc.of(CD_Object, CD_Object, CD_Object, CD_Object));
+        codeBuilder.aload(1);
+        emitResolveVar(codeBuilder, key, cb -> cb.aconst_null());
         codeBuilder.astore(valueSlot);
         variableCacheSlots.put(key, new int[] {valueSlot, NO_RESOLVED_FLAG});
       } else {
@@ -599,25 +608,37 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
         // Resolve lazily on first use so evaluation order and error behaviour match the uncached code.
         final Label resolvedLabel = codeBuilder.newLabel();
         codeBuilder.iload(slots[1]).ifne(resolvedLabel);
-        codeBuilder.aload(1).ldc(key).aconst_null().invokestatic(
-            CD_RULE_HELPERS,
-            "resolveVarChecked",
-            MethodTypeDesc.of(CD_Object, CD_Object, CD_Object, CD_Object));
+        codeBuilder.aload(1);
+        emitResolveVar(codeBuilder, key, cb -> cb.aconst_null());
         codeBuilder.astore(slots[0]).iconst_1().istore(slots[1]);
         codeBuilder.labelBinding(resolvedLabel).aload(slots[0]);
         return true;
       }
     }
-    codeBuilder
-        .aload(1);
+    codeBuilder.aload(1);
+    if (variable.getKey() instanceof JsonLogicString) {
+      emitResolveVar(codeBuilder, ((JsonLogicString) variable.getKey()).getValue(),
+          cb -> emitRequiredNode(cb, variable.getDefaultValue()));
+      return true;
+    }
     emitRequiredNode(codeBuilder, variable.getKey());
     emitRequiredNode(codeBuilder, variable.getDefaultValue());
-    codeBuilder
-        .invokestatic(
-            CD_RULE_HELPERS,
-            "resolveVarChecked",
-            MethodTypeDesc.of(CD_Object, CD_Object, CD_Object, CD_Object));
+    codeBuilder.invokestatic(CD_RULE_HELPERS, "resolveVarChecked", MTD_RESOLVE_VAR);
     return true;
+  }
+
+  // Emits the lookup of a literal key in the data on the stack. A dotted key loads a path constant
+  // that the JVM splits one time, so evaluations do not split the key again.
+  private void emitResolveVar(CodeBuilder codeBuilder, String key, Consumer<CodeBuilder> defaultValue) {
+    if (key.indexOf('.') < 0) {
+      codeBuilder.ldc(key);
+      defaultValue.accept(codeBuilder);
+      codeBuilder.invokestatic(CD_RULE_HELPERS, "resolveVarChecked", MTD_RESOLVE_VAR);
+      return;
+    }
+    codeBuilder.ldc(DynamicConstantDesc.ofNamed(BSM_INVOKE, "varPath", CD_STRING_ARRAY, MHD_SPLIT_VAR_PATH, key));
+    defaultValue.accept(codeBuilder);
+    codeBuilder.invokestatic(CD_RULE_HELPERS, "resolveVarPathChecked", MTD_RESOLVE_VAR_PATH);
   }
 
   private boolean emitArray(CodeBuilder codeBuilder, JsonLogicArray array) {

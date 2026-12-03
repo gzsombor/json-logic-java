@@ -431,37 +431,61 @@ public final class RuleHelpers {
       if (strKey.isEmpty()) {
         return data;
       }
-      final String[] parts = strKey.split("\\.", -1);
-      Object cur = data;
-      for (final String part : parts) {
-        if (cur == null) {
-          return null;
-        }
-        if (ArrayLike.isEligible(cur)) {
-          try {
-            final List<Object> list = ArrayLike.toList(cur);
-            final int idx = Integer.parseInt(part);
-            if (idx < 0 || idx >= list.size()) {
-              return defaultValue;
-            }
-            cur = list.get(idx);
-          } catch (NumberFormatException ex) {
-            throw new JsonLogicEvaluationException(ex, "[0]");
-          }
-        } else if (cur instanceof Map) {
-          final Map<?, ?> map = (Map<?, ?>) cur;
-          if (!map.containsKey(part)) {
-            return defaultValue;
-          }
-          final Object raw = map.get(part);
-          cur = (raw instanceof Number) ? ((Number) raw).doubleValue() : raw;
-        } else {
-          return null;
-        }
-      }
-      return cur;
+      return resolveVarPath(data, splitVarPath(strKey), defaultValue);
     }
     throw new JsonLogicEvaluationException("var first argument must be null, number, or string", "[0]");
+  }
+
+  // Splits a dotted variable key. Generated code calls this one time for each literal key.
+  public static String[] splitVarPath(String key) {
+    return key.split("\\.", -1);
+  }
+
+  // Resolves a variable from a key that splitVarPath split before. The path must not be empty.
+  public static Object resolveVarPath(Object data, String[] path, Object defaultValue)
+      throws JsonLogicEvaluationException {
+    if (data == null) {
+      return defaultValue;
+    }
+    Object cur = data;
+    for (final String part : path) {
+      if (cur == null) {
+        return null;
+      }
+      if (ArrayLike.isEligible(cur)) {
+        try {
+          final List<Object> list = ArrayLike.toList(cur);
+          final int idx = Integer.parseInt(part);
+          if (idx < 0 || idx >= list.size()) {
+            return defaultValue;
+          }
+          cur = list.get(idx);
+        } catch (NumberFormatException ex) {
+          throw new JsonLogicEvaluationException(ex, "[0]");
+        }
+      } else if (cur instanceof Map) {
+        final Map<?, ?> map = (Map<?, ?>) cur;
+        if (!map.containsKey(part)) {
+          return defaultValue;
+        }
+        final Object raw = map.get(part);
+        cur = (raw instanceof Number) ? ((Number) raw).doubleValue() : raw;
+      } else {
+        return null;
+      }
+    }
+    return cur;
+  }
+
+  // The resolveVarPath variant for generated code. It adds ".var" to the error path, as resolveVarChecked does.
+  public static Object resolveVarPathChecked(Object data, String[] path, Object defaultValue)
+      throws JsonLogicEvaluationException {
+    try {
+      return resolveVarPath(data, path, defaultValue);
+    } catch (JsonLogicEvaluationException e) {
+      e.prependPartialJsonPath(".var");
+      throw e;
+    }
   }
 
   /**

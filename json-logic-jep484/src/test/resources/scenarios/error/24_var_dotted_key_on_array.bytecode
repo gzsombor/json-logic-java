@@ -1,8 +1,15 @@
 // apply (Ljava/lang/Object;)Ljava/lang/Object;
     ALOAD 1
-    LDC "key.foo"
+    LDC varPath : [Ljava/lang/String; [
+      // handle kind 0x6 : INVOKESTATIC
+      java/lang/invoke/ConstantBootstraps.invoke(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;[Ljava/lang/Object;)Ljava/lang/Object;
+      // arguments:
+      // handle kind 0x6 : INVOKESTATIC
+      io/github/jamsesso/jsonlogic/compiler/RuleHelpers.splitVarPath(Ljava/lang/String;)[Ljava/lang/String;, 
+      "key.foo"
+    ]
     ACONST_NULL
-    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarPathChecked (Ljava/lang/Object;[Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/Object;
     ARETURN
     MAXSTACK = 3
     MAXLOCALS = 2

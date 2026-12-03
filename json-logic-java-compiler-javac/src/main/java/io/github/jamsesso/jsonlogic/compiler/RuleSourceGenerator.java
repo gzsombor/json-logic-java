@@ -118,6 +118,7 @@ public final class RuleSourceGenerator {
    * declared field name, so identical haystacks share a single {@code Set} constant.
    */
   private final Map<String, String> setCache = new LinkedHashMap<>();
+  private final Map<String, String> varPathCache = new HashMap<>();
   private final Map<JsonLogicNode, String> bodyMethodCache = new LinkedHashMap<>();
   private final Map<JsonLogicNode, String> filterBodyMethodCache = new LinkedHashMap<>();
   private boolean needsArrayLike = false;
@@ -360,8 +361,7 @@ public final class RuleSourceGenerator {
       // Optimisation: if the key is a plain string literal and the default is null,
       // resolve the variable once into a final local and reuse it on subsequent references.
       if (!(node.getDefaultValue() instanceof JsonLogicNull)) {
-        return "resolveVarChecked(" + dataExpr + ", " + javaStringLiteral(varName) + ", "
-            + emitExpression(node.getDefaultValue(), pre, dataExpr, path + "[1]") + ")";
+        return resolveVarCall(dataExpr, varName, emitExpression(node.getDefaultValue(), pre, dataExpr, path + "[1]"));
       }
       if (varName.isEmpty()) {
         return dataExpr;
@@ -375,8 +375,7 @@ public final class RuleSourceGenerator {
         for (Map.Entry<String, String> aliasEntry : varScope.aliases.entrySet()) {
           final String prefix = aliasEntry.getKey() + ".";
           if (varName.startsWith(prefix)) {
-            return "resolveVarChecked(" + aliasEntry.getValue() + ", "
-                + javaStringLiteral(varName.substring(prefix.length())) + ", null)";
+            return resolveVarCall(aliasEntry.getValue(), varName.substring(prefix.length()), "null");
           }
         }
         return cachedVar(varScope.cache, varScope.preamble, varScope.flowSeen, varScope.dataExpr, varName);
@@ -400,7 +399,8 @@ public final class RuleSourceGenerator {
    * starts {@code UNRESOLVED} and is resolved on first use, so a variable that is only read in a branch that is
    * not taken is never resolved (and cannot fail), like in the interpreter.
    *
-   * <p>Uses {@code resolveVarChecked} so that any JsonLogicEvaluationException gets ".var" prepended, matching
+   * <p>Uses {@code resolveVarChecked} (or {@code resolveVarPathChecked} for dotted keys) so that any
+   * JsonLogicEvaluationException gets ".var" prepended, matching
    * the path the tree-walking interpreter produces for var errors.
    */
   private String cachedVar(Map<String, String> cache, StringBuilder preamble, boolean flowSeen,
@@ -409,15 +409,16 @@ public final class RuleSourceGenerator {
     if (localName == null) {
       localName = freshVar("var_" + sanitize(varName));
       cache.put(varName, localName);
+      final String plainRead = resolveVarCall(dataExpr, varName, "null");
       if (flowSeen) {
-        lazyVarPlainReads.put(localName, "resolveVarChecked(" + dataExpr + ", " + javaStringLiteral(varName) + ", null)");
+        lazyVarPlainReads.put(localName, plainRead);
         preamble.append("    Object ").append(localName).append(" = UNRESOLVED;\n");
       } else {
-        preamble.append("    final Object ").append(localName).append(" = resolveVarChecked(")
-            .append(dataExpr).append(", ").append(javaStringLiteral(varName)).append(", null);\n");
+        preamble.append("    final Object ").append(localName).append(" = ").append(plainRead).append(";\n");
       }
     }
-    return lazyVarPlainReads.containsKey(localName) ? lazyVar(localName, dataExpr, varName) : localName;
+    final String plainRead = lazyVarPlainReads.get(localName);
+    return plainRead != null ? lazyVar(localName, plainRead) : localName;
   }
 
   /**
@@ -462,9 +463,25 @@ public final class RuleSourceGenerator {
   }
 
   /** Expression that yields the cached variable, resolving it on first use. */
-  private static String lazyVar(String localName, String dataExpr, String varName) {
-    return "(" + localName + " != UNRESOLVED ? " + localName + " : (" + localName
-        + " = resolveVarChecked(" + dataExpr + ", " + javaStringLiteral(varName) + ", null)))";
+  private static String lazyVar(String localName, String plainRead) {
+    return "(" + localName + " != UNRESOLVED ? " + localName + " : (" + localName + " = " + plainRead + "))";
+  }
+
+  // A dotted key uses a path that the class splits one time, not on each evaluation.
+  private String resolveVarCall(String dataExpr, String varName, String defaultExpr) {
+    if (varName.indexOf('.') < 0) {
+      return "resolveVarChecked(" + dataExpr + ", " + javaStringLiteral(varName) + ", " + defaultExpr + ")";
+    }
+    return "resolveVarPathChecked(" + dataExpr + ", " + varPathField(varName) + ", " + defaultExpr + ")";
+  }
+
+  private String varPathField(String varName) {
+    return varPathCache.computeIfAbsent(varName, name -> {
+      final String fieldName = "VAR_PATH_" + varPathCache.size();
+      staticFields.append("  private static final String[] ").append(fieldName)
+          .append(" = splitVarPath(").append(javaStringLiteral(name)).append(");\n");
+      return fieldName;
+    });
   }
 
   /**

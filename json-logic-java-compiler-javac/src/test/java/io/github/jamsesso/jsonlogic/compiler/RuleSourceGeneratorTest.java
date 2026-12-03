@@ -269,6 +269,40 @@ public class RuleSourceGeneratorTest {
     assertEquals(2, countOccurrences(source, "!= UNRESOLVED ?"), "Expected each read of 'x' to be guarded");
   }
 
+  @Test
+  public void dottedVarKeyIsSplitOnceForTheClass() throws Exception {
+    final String ruleJson = "{\"and\":[{\"==\":[{\"var\":\"env.host\"},\"a\"]},"
+        + "{\"!=\":[{\"var\":\"env.host\"},\"b\"]},{\"var\":[\"env.region\",\"us\"]}]}";
+    final String source = new RuleSourceGenerator().generate(
+        io.github.jamsesso.jsonlogic.ast.JsonLogicParser.parse(ruleJson), "TestRule");
+
+    assertEquals(1, countOccurrences(source, "splitVarPath(\"env.host\")"), "Expected one path field for 'env.host'");
+    assertEquals(1, countOccurrences(source, "splitVarPath(\"env.region\")"), "Expected one path field for 'env.region'");
+    assertTrue(!source.contains("resolveVarChecked(data, \"env."), "Dotted keys must not be split on each call");
+  }
+
+  @Test
+  public void dottedVarKeysEvaluateLikeTheInterpreter() throws Exception {
+    final var evaluator = new JsonLogicEvaluator(java.util.Collections.emptyList());
+    final var compiler = new JsonLogicCompiler(new JavacJsonLogicCompiler(evaluator));
+    final var env = new HashMap<String, Object>();
+    env.put("host", "a");
+    env.put("ids", java.util.Arrays.asList("x", "y"));
+    final Map<String, Object> data = new HashMap<>();
+    data.put("env", env);
+    final String[] rules = {
+        "{\"var\":\"env.host\"}",
+        "{\"var\":[\"env.missing\",\"fallback\"]}",
+        "{\"var\":\"env.ids.1\"}",
+        "{\"if\":[{\"var\":\"flag\"},{\"var\":\"env.host\"},{\"var\":\"env.ids.0\"}]}",
+        "{\"if\":[true,{\"cat\":[{\"var\":\"env.host\"},{\"var\":\"env.host\"}]},0]}",
+    };
+    for (String rule : rules) {
+      final Object expected = new JsonLogic(false).apply(rule, data);
+      assertEquals(expected, compiler.compile(rule, JsonLogicParser.parse(rule)).apply(data), rule);
+    }
+  }
+
   private static int countOccurrences(String haystack, String needle) {
     int count = 0;
     int idx = 0;

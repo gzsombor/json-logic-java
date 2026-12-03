@@ -14,6 +14,8 @@ public final class TestRule implements CompiledRule {
   private final JsonLogicNode[] fallbackNodes;
   private final String ruleJson;
 
+  private static final String[] VAR_PATH_0 = splitVarPath("key.foo");
+
   public TestRule(JsonLogicEvaluator fallback, JsonLogicNode[] fallbackNodes, String ruleJson) {
     this.fallback = fallback;
     this.fallbackNodes = fallbackNodes;
@@ -27,7 +29,7 @@ public final class TestRule implements CompiledRule {
 
   @Override
   public Object apply(Object data) throws JsonLogicEvaluationException {
-    final Object var_key_foo_1 = resolveVarChecked(data, "key.foo", null);
+    final Object var_key_foo_1 = resolveVarPathChecked(data, VAR_PATH_0, null);
     Object result_0 = var_key_foo_1;
     return result_0;
   }

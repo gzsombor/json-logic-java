@@ -109,6 +109,10 @@ public class JmhJsonLogicBenchmark {
   private String logicReduceSum;
   private Map<String, Object> dataReduceSum;
 
+  // Dotted variable key: env.host == "host-1".
+  private String logicDottedKey;
+  private Map<String, Object> dataDottedKey;
+
   @Setup
   public void setup() {
     jsonLogic = jsonLogicFor(engine);
@@ -241,6 +245,12 @@ public class JmhJsonLogicBenchmark {
     logicReduceSum = "{\"reduce\":[{\"var\":\"myList\"},{\"+\":[{\"var\":\"accumulator\"},{\"var\":\"current\"}]},0]}";
     dataReduceSum = new HashMap<>();
     dataReduceSum.put("myList", Arrays.asList(10, 20, 30, 40, 50));
+
+    logicDottedKey = "{\"==\":[{\"var\":\"env.host\"},\"host-1\"]}";
+    final Map<String, Object> env = new HashMap<>();
+    env.put("host", "host-1");
+    dataDottedKey = new HashMap<>();
+    dataDottedKey.put("env", env);
   }
 
   @Benchmark
@@ -333,5 +343,10 @@ public class JmhJsonLogicBenchmark {
   @Benchmark
   public Object evaluateReduceSum() throws JsonLogicException {
     return jsonLogic.apply(logicReduceSum, dataReduceSum);
+  }
+
+  @Benchmark
+  public Object evaluateDottedKey() throws JsonLogicException {
+    return jsonLogic.apply(logicDottedKey, dataDottedKey);
   }
 }

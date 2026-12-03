@@ -398,4 +398,36 @@ public class RuleHelpersTest {
     assertThrows(Exception.class, () -> missingSomeChecked("1", Arrays.asList("email"), Collections.emptyMap()));
     assertThrows(Exception.class, () -> missingSomeChecked(1.0, "email", Collections.emptyMap()));
   }
+
+  // ---- resolveVarPath ----
+
+  @Test
+  public void resolveVarPath_matchesResolveVarForDottedKeys() throws Exception {
+    final var inner = new HashMap<String, Object>();
+    inner.put("city", "Budapest");
+    inner.put("", "empty");
+    final var data = new HashMap<String, Object>();
+    data.put("address", inner);
+    data.put("list", Arrays.asList("a", "b"));
+    data.put("", inner);
+    data.put("count", 3);
+    for (String key : Arrays.asList(
+        "address.city", "address.zip", "list.1", "list.5", "address.", ".city", "missing.x", "count.x", ".")) {
+      assertEquals(resolveVar(data, key, "default"), resolveVarPath(data, splitVarPath(key), "default"), key);
+    }
+  }
+
+  @Test
+  public void resolveVarPath_nullDataReturnsDefault() throws Exception {
+    assertEquals("default", resolveVarPath(null, splitVarPath("a.b"), "default"));
+  }
+
+  @Test
+  public void resolveVarPathChecked_prependsVarToErrorPath() {
+    final var data = new HashMap<String, Object>();
+    data.put("list", Arrays.asList("a"));
+    final JsonLogicEvaluationException exception = assertThrows(
+        JsonLogicEvaluationException.class, () -> resolveVarPathChecked(data, splitVarPath("list.x"), null));
+    assertEquals(".var[0]", exception.getJsonPath());
+  }
 }
