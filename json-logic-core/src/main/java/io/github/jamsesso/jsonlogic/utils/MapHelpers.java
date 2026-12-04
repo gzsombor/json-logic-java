@@ -1,7 +1,5 @@
 package io.github.jamsesso.jsonlogic.utils;
 
-import com.google.gson.JsonObject;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -15,9 +13,6 @@ public final class MapHelpers {
   public static Map<?, ?> toMap(Object data) {
     if (data instanceof Map) {
       return (Map<?, ?>) data;
-    }
-    else if (data instanceof JsonObject) {
-      return (Map<?, ?>) JsonValueExtractor.extract((JsonObject) data);
     }
 
     return null;

@@ -1,5 +1,5 @@
 [versions]
-gson = "2.14.0"
+jackson = "2.22.3"
 asm = "9.9"
 jmh = "1.37"
 junit = "5.14.4"
@@ -7,7 +7,8 @@ junit-platform = "1.14.4"
 maven-publish = "0.34.0"
 
 [libraries]
-gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
+jackson-core = { module = "com.fasterxml.jackson.core:jackson-core", version.ref = "jackson" }
+jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
 asm-tree = { module = "org.ow2.asm:asm-tree", version.ref = "asm" }
 asm-util = { module = "org.ow2.asm:asm-util", version.ref = "asm" }
 jmh-core = { module = "org.openjdk.jmh:jmh-core", version.ref = "jmh" }

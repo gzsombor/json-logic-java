@@ -1,17 +1,12 @@
 package io.github.jamsesso.jsonlogic.compiler;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonParser;
 import io.github.jamsesso.jsonlogic.JsonLogic;
 import io.github.jamsesso.jsonlogic.JsonLogicException;
 import io.github.jamsesso.jsonlogic.JsonLogicTestEngines;
-import io.github.jamsesso.jsonlogic.utils.JsonValueExtractor;
+import io.github.jamsesso.jsonlogic.FixtureTests;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -28,7 +23,7 @@ public class CompiledRuleEquivalenceTest {
 
   @BeforeAll
   public static void loadFixtures() {
-    FIXTURES = readFixtures("fixtures.json");
+    FIXTURES = FixtureTests.readFixtures("fixtures.json", arr -> new Fixture(arr.get(0).toString(), FixtureTests.toJava(arr.get(1))));
   }
 
   @Test
@@ -82,19 +77,6 @@ public class CompiledRuleEquivalenceTest {
   }
 
   // -------------------------------------------------------------------------
-
-  private static List<Fixture> readFixtures(String fileName) {
-    InputStream is = CompiledRuleEquivalenceTest.class.getClassLoader().getResourceAsStream(fileName);
-    JsonArray json = JsonParser.parseReader(new InputStreamReader(is)).getAsJsonArray();
-    List<Fixture> list = new ArrayList<>();
-    for (JsonElement element : json) {
-      if (!element.isJsonArray()) continue;
-      JsonArray arr = element.getAsJsonArray();
-      list.add(new Fixture(arr.get(0).toString(),
-          JsonValueExtractor.extract(arr.get(1))));
-    }
-    return list;
-  }
 
   private static final class Fixture {
     final String json;

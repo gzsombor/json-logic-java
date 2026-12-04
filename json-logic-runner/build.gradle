@@ -15,6 +15,7 @@ compileJava.options.release = 11
 
 dependencies {
   implementation project(":json-logic-core")
+  implementation libs.jackson.databind
   // javac and jep484 providers are loaded reflectively at runtime — not needed at compile time.
   runtimeOnly project(":json-logic-java-compiler-javac")
   runtimeOnly project(":json-logic-jep484")
