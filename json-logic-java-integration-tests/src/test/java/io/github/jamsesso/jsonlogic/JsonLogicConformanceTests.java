@@ -1,44 +1,17 @@
 package io.github.jamsesso.jsonlogic;
 
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonParser;
-
-import io.github.jamsesso.jsonlogic.utils.JsonValueExtractor;
+import com.fasterxml.jackson.databind.JsonNode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class JsonLogicConformanceTests {
-  private static final List<ConformanceFixture> FIXTURES = readConformanceFixtures("jsonlogic-tests.json");
-  public static List<ConformanceFixture> readConformanceFixtures(String fileName) {
-    InputStream inputStream = JsonLogicConformanceTests.class.getClassLoader().getResourceAsStream(fileName);
-    JsonArray json = JsonParser.parseReader(new InputStreamReader(inputStream)).getAsJsonArray();
-
-    List<ConformanceFixture> fixtures = new ArrayList<>();
-    for (JsonElement element : json) {
-      if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
-        continue;
-      }
-
-      if (!element.isJsonArray()) {
-        continue;
-      }
-
-      JsonArray array = element.getAsJsonArray();
-      if (array.size() >= 3) {
-        fixtures.add(ConformanceFixture.fromArray(array));
-      }
-    }
-    return fixtures;
-  }
+  private static final List<ConformanceFixture> FIXTURES = FixtureTests.readFixtures("jsonlogic-tests.json", ConformanceFixture::fromArray);
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("io.github.jamsesso.jsonlogic.JsonLogicTestEngines#engines")
@@ -72,7 +45,7 @@ public class JsonLogicConformanceTests {
   }
 
   private static class ConformanceFixture {
-    public static ConformanceFixture fromArray(JsonArray array) {
+    public static ConformanceFixture fromArray(JsonNode array) {
       return new ConformanceFixture(array.get(0).toString(), array.get(1), array.get(2));
     }
 
@@ -80,10 +53,10 @@ public class JsonLogicConformanceTests {
     private final Object data;
     private final Object expectedValue;
 
-    private ConformanceFixture(String json, JsonElement data, JsonElement expectedValue) {
+    private ConformanceFixture(String json, JsonNode data, JsonNode expectedValue) {
       this.json = json;
-      this.data = JsonValueExtractor.extract(data);
-      this.expectedValue = JsonValueExtractor.extract(expectedValue);
+      this.data = FixtureTests.toJava(data);
+      this.expectedValue = FixtureTests.toJava(expectedValue);
     }
 
     String getJson() {

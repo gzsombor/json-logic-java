@@ -1,7 +1,6 @@
 package io.github.jamsesso.jsonlogic.runner;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonParser;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicParser;
 import io.github.jamsesso.jsonlogic.compiler.CompiledRule;
@@ -9,7 +8,6 @@ import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompilationException;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompiler;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompilerProvider;
 import io.github.jamsesso.jsonlogic.evaluator.JsonLogicEvaluator;
-import io.github.jamsesso.jsonlogic.utils.JsonValueExtractor;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -56,7 +54,8 @@ public final class JsonLogicRunner {
 
     JsonLogicEvaluator evaluator = new JsonLogicEvaluator();
     JsonLogicNode ruleAst = JsonLogicParser.parse(ruleJson);
-    Object data = JsonValueExtractor.extract(JsonParser.parseString(dataJson));
+    ObjectMapper mapper = new ObjectMapper();
+    Object data = mapper.readValue(dataJson, Object.class);
 
     Object result;
     if (selected != null) {
@@ -75,7 +74,7 @@ public final class JsonLogicRunner {
       result = evaluator.evaluate(ruleAst, data);
     }
 
-    System.out.println("Result  : " + new Gson().toJson(result));
+    System.out.println("Result  : " + mapper.writeValueAsString(result));
   }
 
   private static void printHelp() {

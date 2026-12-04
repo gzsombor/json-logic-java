@@ -8,7 +8,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 dependencies {
-  api libs.gson
+  implementation libs.jackson.core
   testImplementation libs.junit.jupiter
   testImplementation libs.junit.jupiter.params
   testRuntimeOnly libs.junit.platform.launcher

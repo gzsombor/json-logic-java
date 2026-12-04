@@ -1,7 +1,5 @@
 package io.github.jamsesso.jsonlogic.utils;
 
-import com.google.gson.JsonObject;
-
 import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
@@ -14,11 +12,8 @@ public class MapLike implements Map<Object, Object> {
     if (data instanceof Map) {
       delegate = (Map) data;
     }
-    else if (data instanceof JsonObject) {
-      delegate = (Map) JsonValueExtractor.extract((JsonObject) data);
-    }
     else {
-      throw new IllegalArgumentException("MapLike only works with maps and JsonObject");
+      throw new IllegalArgumentException("MapLike only works with maps");
     }
   }
 
@@ -83,6 +78,6 @@ public class MapLike implements Map<Object, Object> {
   }
 
   public static boolean isEligible(Object data) {
-    return data instanceof Map || data instanceof JsonObject;
+    return data instanceof Map;
   }
 }
