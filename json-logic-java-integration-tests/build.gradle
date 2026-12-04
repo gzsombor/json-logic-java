@@ -6,7 +6,7 @@ dependencies {
   testImplementation project(":json-logic-core")
   testImplementation project(":json-logic-java-compiler-javac")
   testImplementation project(":json-logic-jep484")
-  testImplementation libs.gson
+  testImplementation libs.jackson.databind
   testImplementation libs.junit.jupiter
   testRuntimeOnly libs.junit.platform.launcher
 }

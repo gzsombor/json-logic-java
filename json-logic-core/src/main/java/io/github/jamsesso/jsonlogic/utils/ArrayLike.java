@@ -1,6 +1,5 @@
 package io.github.jamsesso.jsonlogic.utils;
 
-import com.google.gson.JsonArray;
 import io.github.jamsesso.jsonlogic.evaluator.JsonLogicEvaluator;
 
 import java.lang.reflect.Array;
@@ -30,9 +29,6 @@ public class ArrayLike implements List<Object> {
       }
       return list;
     }
-    else if (data instanceof JsonArray) {
-      return (List<Object>) JsonValueExtractor.extract((JsonArray) data);
-    }
     else if (data instanceof Iterable) {
       List<Object> list = new ArrayList<>();
 
@@ -42,7 +38,7 @@ public class ArrayLike implements List<Object> {
       return list;
     }
     else {
-      throw new IllegalArgumentException("ArrayLike only works with lists, iterables, arrays, or JsonArray");
+      throw new IllegalArgumentException("ArrayLike only works with lists, iterables, or arrays");
     }
   }
 
@@ -67,13 +63,10 @@ public class ArrayLike implements List<Object> {
         }
       };
     }
-    if (data instanceof JsonArray) {
-      return toList(data).iterator();
-    }
     if (data instanceof Iterable) {
       return transformingIterator(((Iterable<Object>) data).iterator());
     }
-    throw new IllegalArgumentException("ArrayLike only works with lists, iterables, arrays, or JsonArray");
+    throw new IllegalArgumentException("ArrayLike only works with lists, iterables, or arrays");
   }
 
   public static Iterable<Object> iterable(Object data) {
@@ -87,13 +80,10 @@ public class ArrayLike implements List<Object> {
     if (data != null && data.getClass().isArray()) {
       return Array.getLength(data) == 0;
     }
-    if (data instanceof JsonArray) {
-      return ((JsonArray) data).isEmpty();
-    }
     if (data instanceof Iterable) {
       return !((Iterable<?>) data).iterator().hasNext();
     }
-    throw new IllegalArgumentException("ArrayLike only works with lists, iterables, arrays, or JsonArray");
+    throw new IllegalArgumentException("ArrayLike only works with lists, iterables, or arrays");
   }
 
   private static Iterator<Object> transformingIterator(Iterator<Object> iterator) {
