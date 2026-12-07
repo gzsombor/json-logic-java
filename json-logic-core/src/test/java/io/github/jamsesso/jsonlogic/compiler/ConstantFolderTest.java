@@ -94,6 +94,51 @@ public class ConstantFolderTest {
     assertEquals("{\"double\":[2]}", render(compiler.parse("{\"double\":[{\"+\":[1,1]}]}", Map.of())));
   }
 
+  @Test
+  public void enabledExtensionsAreFolded() throws Exception {
+    final JsonLogicCompiler compiler = JsonLogicCompiler.builder()
+        .compilation(false)
+        .enableExtension(Extension.STARTS_WITH)
+        .enableExtension(Extension.ENDS_WITH)
+        .build();
+    final String startsWith = "{\"starts_with\":[{\"var\":\"name\"},{\"var\":\"prefix\"}]}";
+
+    assertEquals("true", render(compiler.parse(startsWith, Map.of("name", "foobar", "prefix", "foo"))));
+    assertEquals("false", render(compiler.parse(startsWith, Map.of("name", "foobar", "prefix", "bar"))));
+    assertEquals("null", render(compiler.parse(startsWith, Map.of("name", "foobar", "prefix", 1))));
+    assertEquals("true", render(compiler.parse("{\"ends_with\":[\"foobar\",\"bar\"]}", Map.of())));
+    // only the constant part is folded
+    assertEquals("{\"starts_with\":[{\"var\":\"name\"},\"foo\"]}",
+        render(compiler.parse(startsWith, Map.of("prefix", "foo"))));
+    assertEquals("\"yes\"", render(compiler.parse(
+        "{\"if\":[" + startsWith + ",\"yes\",\"no\"]}", Map.of("name", "foobar", "prefix", "foo"))));
+  }
+
+  @Test
+  public void extensionsThatAreNotEnabledOrReplacedByACustomOperationAreNotFolded() throws Exception {
+    final String rule = "{\"starts_with\":[\"foobar\",\"foo\"]}";
+    assertEquals(rule, render(COMPILER.parse(rule, Map.of())));
+
+    final JsonLogicCompiler custom = JsonLogicCompiler.builder()
+        .compilation(false)
+        .enableExtension(Extension.STARTS_WITH)
+        .addOperation("starts_with", args -> "custom")
+        .build();
+    assertEquals(rule, render(custom.parse(rule, Map.of())));
+
+    final JsonLogicCompiler customOnly = JsonLogicCompiler.builder()
+        .compilation(false)
+        .addOperation("starts_with", args -> "custom")
+        .build();
+    assertEquals(rule, render(customOnly.parse(rule, Map.of())));
+
+    final JsonLogicCompiler otherExtension = JsonLogicCompiler.builder()
+        .compilation(false)
+        .enableExtension(Extension.ENDS_WITH)
+        .build();
+    assertEquals(rule, render(otherExtension.parse(rule, Map.of())));
+  }
+
   private static String fold(String rule, Map<String, ?> constants) throws Exception {
     return render(COMPILER.parse(rule, constants));
   }

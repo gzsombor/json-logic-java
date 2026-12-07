@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.jamsesso.jsonlogic.compiler.Extension;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompilationException;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompiler;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicRule;
@@ -151,5 +152,22 @@ public class ConstantTests {
     final JsonLogicRule rule = builder.build().compile("{\"filter\":[{\"var\":\"items\"},true]}", Map.of("items", "x"));
     final JsonLogicEvaluationException e = assertThrows(JsonLogicEvaluationException.class, () -> rule.evaluate(null));
     assertEquals("$.filter[0]", e.getJsonPath());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource(ENGINES)
+  public void extensionsWorkWithConstants(String name, JsonLogicCompiler.Builder builder) throws JsonLogicException {
+    final JsonLogicCompiler compiler = builder
+        .enableExtension(Extension.STARTS_WITH)
+        .enableExtension(Extension.ENDS_WITH)
+        .build();
+    final String rule = "{\"if\":[{\"starts_with\":[{\"var\":\"env\"},\"prod\"]},"
+        + "{\"ends_with\":[{\"var\":\"file\"},{\"var\":\"suffix\"}]},\"skipped\"]}";
+
+    final JsonLogicRule prod = compiler.compile(rule, Map.of("env", "production", "suffix", ".json"));
+    assertEquals(true, prod.evaluate(Map.of("file", "a.json")));
+    assertEquals(false, prod.evaluate(Map.of("file", "a.xml")));
+    assertEquals("skipped", compiler.compile(rule, Map.of("env", "test", "suffix", ".json"))
+        .evaluate(Map.of("file", "a.json")));
   }
 }

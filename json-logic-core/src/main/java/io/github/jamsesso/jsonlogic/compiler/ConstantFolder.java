@@ -35,7 +35,8 @@ import java.util.Set;
  *       literal operand that does.
  * </ul>
  *
- * <p>An operation replaced by a custom expression is never folded, nor is one with side effects ({@code log}) or one
+ * <p>The operations of the enabled {@link Extension}s are folded like the built-in ones. An operation replaced by a
+ * custom expression is never folded, nor is one with side effects ({@code log}) or one
  * that reads the data ({@code missing}, {@code missing_some}). An operation whose evaluation fails is kept, so the
  * failure still happens when the rule is evaluated.
  */
@@ -118,7 +119,10 @@ final class ConstantFolder {
   }
 
   private boolean isFoldable(String operator) {
-    return JsonLogicEvaluator.defaults().hasOperation(operator)
+    final boolean builtIn = JsonLogicEvaluator.defaults().hasOperation(operator)
+        || Extension.forOperator(operator) != null;
+    // isOverridden also covers an extension that is not enabled, or was replaced by a custom operation
+    return builtIn
         && !evaluator.isOverridden(operator)
         && !NOT_FOLDABLE.contains(operator);
   }
