@@ -3,10 +3,9 @@ package io.github.jamsesso.jsonlogic.compiler.classfile;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import com.google.gson.reflect.TypeToken;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicParser;
 import io.github.jamsesso.jsonlogic.compiler.Extension;
@@ -90,9 +89,10 @@ public class ClassFileJsonLogicCompilerBytecodeTest {
   }
 
   private static String disassembleWithConstants(String scenarioJson) throws Exception {
-    final JsonObject scenario = JsonParser.parseString(scenarioJson).getAsJsonObject();
-    final Map<String, Object> constants = new Gson().fromJson(
-        scenario.get("constants"), new TypeToken<Map<String, Object>>() {}.getType());
+    final ObjectMapper mapper = new ObjectMapper();
+    final JsonNode scenario = mapper.readTree(scenarioJson);
+    final Map<String, Object> constants = mapper.convertValue(
+        scenario.get("constants"), new TypeReference<Map<String, Object>>() {});
     final String ruleJson = scenario.get("rule").toString();
     return disassemble(ruleJson, JsonLogicCompiler.builder().compilation(false).build().parse(ruleJson, constants));
   }

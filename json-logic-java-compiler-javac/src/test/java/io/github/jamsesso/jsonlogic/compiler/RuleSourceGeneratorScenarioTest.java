@@ -1,9 +1,8 @@
 package io.github.jamsesso.jsonlogic.compiler;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import com.google.gson.reflect.TypeToken;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicParseException;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicParser;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
@@ -85,10 +84,11 @@ public class RuleSourceGeneratorScenarioTest {
         "Generated source mismatch for scenario: " + scenarioName);
   }
 
-  private static JsonLogicNode parseWithConstants(String scenarioJson) throws JsonLogicParseException {
-    final JsonObject scenario = JsonParser.parseString(scenarioJson).getAsJsonObject();
-    final Map<String, Object> constants = new Gson().fromJson(
-        scenario.get("constants"), new TypeToken<Map<String, Object>>() {}.getType());
+  private static JsonLogicNode parseWithConstants(String scenarioJson) throws JsonLogicParseException, IOException {
+    final ObjectMapper mapper = new ObjectMapper();
+    final JsonNode scenario = mapper.readTree(scenarioJson);
+    final Map<String, Object> constants = mapper.convertValue(
+        scenario.get("constants"), new TypeReference<Map<String, Object>>() {});
     return JsonLogicCompiler.builder().compilation(false).build()
         .parse(scenario.get("rule").toString(), constants);
   }
