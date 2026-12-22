@@ -1,0 +1,1 @@
+{"rule": {"map":[{"var":"tags"},{"cat":[{"var":""},{"var":"name"}]}]}, "type": "io.github.jamsesso.jsonlogic.compiler.model.Customer"}

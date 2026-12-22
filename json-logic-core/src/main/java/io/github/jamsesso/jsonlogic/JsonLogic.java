@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * to {@link #JsonLogic(JsonLogicCompiler)}.
  */
 public final class JsonLogic {
-  private final Map<String, JsonLogicRule> ruleCache = new ConcurrentHashMap<>();
+  private final Map<String, JsonLogicRule<Object>> ruleCache = new ConcurrentHashMap<>();
   private final JsonLogicCompiler compiler;
 
   public JsonLogic() {
@@ -99,7 +99,7 @@ public final class JsonLogic {
   }
 
   public Object apply(String json, Object data) throws JsonLogicException {
-    JsonLogicRule rule;
+    JsonLogicRule<Object> rule;
     try {
       rule = ruleCache.computeIfAbsent(json, k -> {
         try {

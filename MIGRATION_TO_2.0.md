@@ -123,7 +123,7 @@ Object result = compiled.apply(data);
 
 // 2.0
 JsonLogicCompiler compiler = JsonLogicCompiler.builder().build();
-JsonLogicRule rule = compiler.compile(json);
+JsonLogicRule<Object> rule = compiler.compile(json);
 Object result = rule.evaluate(data);
 ```
 
@@ -138,13 +138,21 @@ How `JsonLogicRule` differs from the old `CompiledRule`:
 `JsonLogic` uses the same compiler and caches one `JsonLogicRule` per rule string. `jsonLogic.getCompiler()`
 returns its compiler.
 
+## New: rules for your own data classes
+
+`JsonLogicRule<X>` evaluates data of type `X`. `compile(json)` and `compile(json, constants)` return
+`JsonLogicRule<Object>`; `compile(json, constants, Customer.class)` returns a `JsonLogicRule<Customer>` whose
+variables are read with the accessors of the class (the components of a record, or `getName()` / `isName()`), called directly by
+the compiled code. Accessors are resolved at compile time from the declared types; there is no reflection at run
+time, and data of any other type is read as before (maps and lists only). See the README for the details.
+
 ## New: constants
 
 Values that are known when a rule is compiled can be bound as constants. A rule reads a constant with `var`, like
 a data key, and a constant takes precedence over a data key of the same name:
 
 ```java
-JsonLogicRule rule = compiler.compile(
+JsonLogicRule<Object> rule = compiler.compile(
     "{\"in\": [{\"var\": \"role\"}, {\"var\": \"allowedRoles\"}]}",
     Map.of("allowedRoles", List.of("admin", "owner")));
 

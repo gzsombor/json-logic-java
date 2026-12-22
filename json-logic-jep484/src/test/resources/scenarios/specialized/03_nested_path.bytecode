@@ -1,0 +1,41 @@
+// apply (Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 1
+    ACONST_NULL
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/classfile/gen/Rule_43fa10f4caef0e33.read$0 (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ARETURN
+    MAXSTACK = 2
+    MAXLOCALS = 2
+
+// read$0 (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 0
+    INSTANCEOF io/github/jamsesso/jsonlogic/compiler/model/Customer
+    IFNE L0
+    ALOAD 0
+    LDC "address.country.code"
+    ALOAD 1
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ARETURN
+   L0
+   FRAME SAME
+    ALOAD 0
+    CHECKCAST io/github/jamsesso/jsonlogic/compiler/model/Customer
+    INVOKEVIRTUAL io/github/jamsesso/jsonlogic/compiler/model/Customer.address ()Lio/github/jamsesso/jsonlogic/compiler/model/Address;
+    DUP
+    IFNONNULL L1
+    POP
+    ACONST_NULL
+    ARETURN
+   L1
+   FRAME SAME1 io/github/jamsesso/jsonlogic/compiler/model/Address
+    INVOKEVIRTUAL io/github/jamsesso/jsonlogic/compiler/model/Address.getCountry ()Lio/github/jamsesso/jsonlogic/compiler/model/Country;
+    DUP
+    IFNONNULL L2
+    POP
+    ACONST_NULL
+    ARETURN
+   L2
+   FRAME SAME1 io/github/jamsesso/jsonlogic/compiler/model/Country
+    INVOKEINTERFACE io/github/jamsesso/jsonlogic/compiler/model/Country.getCode ()Ljava/lang/String; (itf)
+    ARETURN
+    MAXSTACK = 3
+    MAXLOCALS = 2

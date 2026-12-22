@@ -52,7 +52,7 @@ public final class JsonLogicRunner {
     ObjectMapper mapper = new ObjectMapper();
     Object data = mapper.readValue(dataJson, Object.class);
 
-    JsonLogicRule rule;
+    JsonLogicRule<Object> rule;
     if (selected != null) {
       try {
         rule = JsonLogicCompiler.builder().provider(selected).build().compile(ruleJson);

@@ -33,6 +33,9 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>The scenarios under scenarios/constants/ show the constant folding: each one is a
  * {@code {"rule": ..., "constants": {...}}} object, and the rule is compiled with the constants bound.
+ *
+ * <p>The scenarios under scenarios/specialized/ show the accessor calls: each one is a
+ * {@code {"rule": ..., "type": "<class name>"}} object, and the rule is generated for data of that class.
  */
 public class RuleSourceGeneratorScenarioTest {
 
@@ -42,6 +45,7 @@ public class RuleSourceGeneratorScenarioTest {
     addScenariosFrom("scenarios/error", params);
     addScenariosFrom("scenarios/constants", params);
     addScenariosFrom("scenarios/extensions", params);
+    addScenariosFrom("scenarios/specialized", params);
     return params.stream();
   }
 
@@ -63,13 +67,22 @@ public class RuleSourceGeneratorScenarioTest {
   @MethodSource("scenarios")
   public void generatedSourceMatchesFixture(String scenarioName, Path jsonPath, Path javaPath) throws Exception {
     String json = new String(Files.readAllBytes(jsonPath), StandardCharsets.UTF_8).trim();
-    JsonLogicNode node = "constants".equals(jsonPath.getParent().getFileName().toString())
-        ? parseWithConstants(json)
-        : JsonLogicParser.parse(json);
+    final String scenarioType = jsonPath.getParent().getFileName().toString();
+    Class<?> dataType = Object.class;
+    JsonLogicNode node;
+    if ("constants".equals(scenarioType)) {
+      node = parseWithConstants(json);
+    } else if ("specialized".equals(scenarioType)) {
+      final JsonNode scenario = new ObjectMapper().readTree(json);
+      dataType = Class.forName(scenario.get("type").asText());
+      node = JsonLogicParser.parse(scenario.get("rule").toString());
+    } else {
+      node = JsonLogicParser.parse(json);
+    }
     RuleSourceGenerator generator = "extensions".equals(jsonPath.getParent().getFileName().toString())
         ? new RuleSourceGenerator(JsonLogicEvaluator.withOperations(List.of(), EnumSet.allOf(Extension.class))::isOverridden)
         : new RuleSourceGenerator();
-    String actualSource = generator.generate(node, "TestRule");
+    String actualSource = generator.generate(node, "TestRule", dataType);
 
     if (!Files.exists(javaPath)) {
       Path sourcePath = toSourcePath(javaPath);

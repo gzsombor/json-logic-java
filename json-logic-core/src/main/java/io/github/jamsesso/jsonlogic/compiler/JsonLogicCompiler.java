@@ -1,6 +1,10 @@
 package io.github.jamsesso.jsonlogic.compiler;
 
+import io.github.jamsesso.jsonlogic.ast.JsonLogicArray;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicNode;
+import io.github.jamsesso.jsonlogic.ast.JsonLogicObject;
+import io.github.jamsesso.jsonlogic.ast.JsonLogicOperation;
+import io.github.jamsesso.jsonlogic.ast.JsonLogicVariable;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicParseException;
 import io.github.jamsesso.jsonlogic.ast.JsonLogicParser;
 import io.github.jamsesso.jsonlogic.evaluator.JsonLogicEvaluator;
@@ -29,7 +33,7 @@ import java.util.logging.Logger;
  * JsonLogicCompiler compiler = JsonLogicCompiler.builder()
  *     .addOperation("greet", args -> "Hello, " + args[0] + "!")
  *     .build();
- * JsonLogicRule rule = compiler.compile("{\"greet\": [{\"var\": \"name\"}]}", Map.of("name", "Sam"));
+ * JsonLogicRule<Object> rule = compiler.compile("{\"greet\": [{\"var\": \"name\"}]}", Map.of("name", "Sam"));
  * rule.evaluate(null); // "Hello, Sam!"
  * }</pre>
  *
@@ -64,7 +68,7 @@ public final class JsonLogicCompiler {
   }
 
   /** Compiles a rule that uses no constants. */
-  public JsonLogicRule compile(String json) throws JsonLogicParseException {
+  public JsonLogicRule<Object> compile(String json) throws JsonLogicParseException {
     return compile(json, Collections.emptyMap());
   }
 
@@ -82,12 +86,81 @@ public final class JsonLogicCompiler {
    * @throws JsonLogicCompilationException if the rule cannot be compiled in strict mode, or a dotted key cannot be
    *     resolved inside its constant
    */
-  public JsonLogicRule compile(String json, Map<String, ?> constants) throws JsonLogicParseException {
+  public JsonLogicRule<Object> compile(String json, Map<String, ?> constants) throws JsonLogicParseException {
+    return compile(json, constants, Object.class);
+  }
+
+  /**
+   * Compiles a rule for data of a given class, see {@link #compile(String, Map)}.
+   *
+   * <p>The data of the rule is an instance of {@code specialize}, a class with accessor methods instead of a map: a
+   * variable {@code xyz} is read with the accessor of the record component {@code xyz}, else, in any other class,
+   * with {@code getXyz()} or (for a {@code boolean}) {@code isXyz()}, and a dotted key like {@code address.city} continues with the accessors of the
+   * type returned. The compiled code calls these accessors directly. They are resolved when the rule is compiled,
+   * from the declared types: the rule cannot name any other method, and nothing is looked up by reflection at run
+   * time. No other method is called: the methods of {@code Object} and of JDK classes are never accessors.
+   *
+   * <p>Everything else is read like the data of any other rule, which means maps and lists only, and is {@code null}
+   * (or the default) for any other object: a key with no accessor, the elements of a collection that are not
+   * maps, the data of {@code map}/{@code filter} over such elements, and a computed key. A map is still accepted
+   * as data and read as usual. Because the interpreter cannot read the accessors, the rule must be compiled, and
+   * must not use custom operations or replaced built-ins, which the interpreter evaluates.
+   *
+   * @throws JsonLogicParseException if {@code json} is not a valid rule
+   * @throws JsonLogicCompilationException if compilation is disabled or unavailable, if the rule cannot be compiled
+   *     or uses an operation of the interpreter, or a dotted key cannot be resolved inside its constant
+   */
+  public <X> JsonLogicRule<X> compile(String json, Map<String, ?> constants, Class<X> specialize)
+      throws JsonLogicParseException {
+    Objects.requireNonNull(specialize, "specialize");
+    if (implementation == null && specialize != Object.class) {
+      throw new JsonLogicCompilationException(
+          "A rule for " + specialize.getName() + " needs a compiler: compilation is disabled or unavailable");
+    }
     final JsonLogicNode ast = parse(json, constants);
+    if (specialize != Object.class) {
+      final String interpreted = findInterpretedOperation(ast);
+      if (interpreted != null) {
+        // The interpreter cannot read the accessors of the data class, so its operations would see no variables.
+        throw new JsonLogicCompilationException("A rule for " + specialize.getName() + " cannot use the operation '"
+            + interpreted + "', which is evaluated by the interpreter: " + json);
+      }
+    }
     final CompiledRule compiledRule = implementation != null
-        ? implementation.compile(json, ast)
+        ? implementation.compile(json, ast, specialize)
         : data -> evaluator.evaluate(ast, data);
-    return new JsonLogicRule(json, compiledRule);
+    return new JsonLogicRule<>(json, compiledRule);
+  }
+
+  /** Returns the name of an operation in {@code node} that is evaluated by the interpreter, or {@code null}. */
+  private String findInterpretedOperation(JsonLogicNode node) {
+    if (node instanceof JsonLogicOperation) {
+      final JsonLogicOperation operation = (JsonLogicOperation) node;
+      if (!evaluator.isNative(operation.getOperator())) {
+        return operation.getOperator();
+      }
+      return findInterpretedOperation(operation.getArguments());
+    }
+    if (node instanceof JsonLogicArray) {
+      for (JsonLogicNode element : (JsonLogicArray) node) {
+        final String found = findInterpretedOperation(element);
+        if (found != null) {
+          return found;
+        }
+      }
+    } else if (node instanceof JsonLogicObject) {
+      for (JsonLogicNode value : ((JsonLogicObject) node).getEntries().values()) {
+        final String found = findInterpretedOperation(value);
+        if (found != null) {
+          return found;
+        }
+      }
+    } else if (node instanceof JsonLogicVariable) {
+      final JsonLogicVariable variable = (JsonLogicVariable) node;
+      final String found = findInterpretedOperation(variable.getKey());
+      return found != null ? found : findInterpretedOperation(variable.getDefaultValue());
+    }
+    return null;
   }
 
   /**

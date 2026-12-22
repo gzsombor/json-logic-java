@@ -130,6 +130,15 @@ public class JsonLogicEvaluator {
     return extension != null && !(extensions.contains(extension) && overrides.get(operator) == extension.operation());
   }
 
+  /**
+   * Returns {@code true} if compilers emit native code for {@code operator}: a built-in operation that was not
+   * replaced, or the operation of an enabled {@link Extension}. Any other operation is evaluated by the interpreter.
+   */
+  public boolean isNative(String operator) {
+    return (BUILT_IN_EXPRESSIONS.containsKey(operator) || Extension.forOperator(operator) != null)
+        && !isOverridden(operator);
+  }
+
   /** Returns the expression for {@code operator}: a registered override first, else the built-in, else null. */
   private JsonLogicExpression lookup(String operator) {
     final JsonLogicExpression override = overrides.get(operator);

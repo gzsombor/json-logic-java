@@ -1,0 +1,1 @@
+{"rule": {"+":[{"var":"age"},{"*":[{"var":"age"},2]}]}, "type": "io.github.jamsesso.jsonlogic.compiler.model.Customer"}

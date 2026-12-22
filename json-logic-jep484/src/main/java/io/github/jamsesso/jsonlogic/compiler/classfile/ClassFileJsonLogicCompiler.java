@@ -23,6 +23,7 @@ import io.github.jamsesso.jsonlogic.compiler.CompiledRule;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompilationException;
 import io.github.jamsesso.jsonlogic.compiler.JsonLogicCompilerImplementation;
 import io.github.jamsesso.jsonlogic.compiler.RuleHelpers;
+import io.github.jamsesso.jsonlogic.compiler.VariablePath;
 import io.github.jamsesso.jsonlogic.evaluator.JsonLogicEvaluationException;
 import io.github.jamsesso.jsonlogic.evaluator.JsonLogicEvaluator;
 import io.github.jamsesso.jsonlogic.utils.ArrayLike;
@@ -36,6 +37,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.DynamicCallSiteDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.Constructor;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -94,6 +96,12 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
   // Per generated method: variable key -> {value slot, resolved-flag slot} for variables read more than once.
   private Map<String, int[]> variableCacheSlots;
   private static final int NO_RESOLVED_FLAG = -1;
+  // The class of the data the rule is specialized for; Object for a rule that reads maps.
+  private Class<?> dataType = Object.class;
+  // True while the method being emitted holds the rule's own data in local slot 1 (not an element of a collection).
+  private boolean rootData;
+  // Variable key -> reader method of the generated class that reads it with accessor calls; null if there is none.
+  private Map<String, VariableReader> variableReaders;
 
   public ClassFileJsonLogicCompiler(JsonLogicEvaluator fallbackEvaluator, boolean strictMode) {
     this(fallbackEvaluator, strictMode, true);
@@ -113,17 +121,23 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
 
   @Override
   public CompiledRule compile(String ruleJson, JsonLogicNode ast) throws JsonLogicCompilationException {
+    return compile(ruleJson, ast, Object.class);
+  }
+
+  @Override
+  public CompiledRule compile(String ruleJson, JsonLogicNode ast, Class<?> dataType)
+      throws JsonLogicCompilationException {
+    final boolean specialized = dataType != Object.class;
     if (!fallbackEnabled && !isSupported(ast)) {
       throw new JsonLogicCompilationException(
           "JEP 484 compiler does not yet support rule without fallback: " + ruleJson);
     }
-
     final String className = classNameFor(ruleJson);
     final String qualifiedName = GENERATED_PACKAGE + "." + className;
     final ClassDesc generatedClass = ClassDesc.of(GENERATED_PACKAGE, className);
 
     try {
-      final byte[] classBytes = generateClass(generatedClass, ast);
+      final byte[] classBytes = generateClass(generatedClass, ast, dataType);
       final var loader = new ByteArrayClassLoader(
           Thread.currentThread().getContextClassLoader(), Map.of(qualifiedName, classBytes));
       final Class<?> clazz = loader.loadClass(qualifiedName);
@@ -132,22 +146,33 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
       final Object[] constants = collectConstants(ast).stream().map(JsonLogicConstant::getValue).toArray();
       return (CompiledRule) constructor.newInstance(fallbackEvaluator, ast, ruleJson, constants);
     } catch (InvocationTargetException e) {
-      return handleFailure(ruleJson, ast, e.getCause());
+      return handleFailure(ruleJson, ast, e.getCause(), specialized);
     } catch (Exception e) {
-      return handleFailure(ruleJson, ast, e);
+      return handleFailure(ruleJson, ast, e, specialized);
     }
   }
 
   /** Returns generated Class-File API class bytes keyed by binary class name for inspection tooling. */
   public Map<String, byte[]> generateClassBytes(String ruleJson, JsonLogicNode ast) {
+    return generateClassBytes(ruleJson, ast, Object.class);
+  }
+
+  /** Like {@link #generateClassBytes(String, JsonLogicNode)}, for a rule specialized for {@code dataType}. */
+  public Map<String, byte[]> generateClassBytes(String ruleJson, JsonLogicNode ast, Class<?> dataType) {
     final String className = classNameFor(ruleJson);
     final String qualifiedName = GENERATED_PACKAGE + "." + className;
     final ClassDesc generatedClass = ClassDesc.of(GENERATED_PACKAGE, className);
-    return Map.of(qualifiedName, generateClass(generatedClass, ast));
+    return Map.of(qualifiedName, generateClass(generatedClass, ast, dataType));
+  }
+
+  synchronized byte[] generateClass(ClassDesc generatedClass, JsonLogicNode ast) {
+    return generateClass(generatedClass, ast, Object.class);
   }
 
   // Code generation keeps its state in fields, so compilations of different rules must not overlap.
-  synchronized byte[] generateClass(ClassDesc generatedClass, JsonLogicNode ast) {
+  synchronized byte[] generateClass(ClassDesc generatedClass, JsonLogicNode ast, Class<?> dataType) {
+    this.dataType = dataType;
+    variableReaders = new LinkedHashMap<>();
     final List<BodyMethod> bodyMethods = collectBodyMethods(ast);
     final List<StaticSetField> staticSetFields = collectStaticSetFields(ast);
     constantIndexes = new IdentityHashMap<>();
@@ -223,6 +248,12 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
       for (BodyMethod bodyMethod : bodyMethods) {
         emitBodyMethod(classBuilder, generatedClass, bodyMethod);
       }
+      // The code of the methods above has been emitted by now, so every reader they call is known.
+      for (Map.Entry<String, VariableReader> reader : variableReaders.entrySet()) {
+        if (reader.getValue() != null) {
+          emitVariableReader(classBuilder, reader.getKey(), reader.getValue());
+        }
+      }
     });
   }
 
@@ -270,6 +301,7 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     currentGeneratedClass = generatedClass;
     currentPath = "";
     nextLocalSlot = 2;
+    rootData = true;
     if (isSupported(ast)) {
       prepareVariableCache(codeBuilder, ast);
     }
@@ -311,6 +343,7 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
               currentGeneratedClass = generatedClass;
               currentPath = bodyMethod.path;
               nextLocalSlot = bodyMethod.reduce ? 4 : 2;
+              rootData = bodyMethod.reduce;
               if (bodyMethod.reduce) {
                 // (this, data, accumulator, current): data is the rule's own data, not a per-iteration context map.
                 reduceVariableSlots = Map.of("accumulator", 2, "current", 3);
@@ -550,10 +583,7 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
       final String key = entry.getKey();
       final int valueSlot = allocateLocalSlot(1);
       if (alwaysEvaluated.contains(key)) {
-        codeBuilder.aload(1).ldc(key).aconst_null().invokestatic(
-            CD_RULE_HELPERS,
-            "resolveVarChecked",
-            MethodTypeDesc.of(CD_Object, CD_Object, CD_Object, CD_Object));
+        emitPlainVariableRead(codeBuilder, key);
         codeBuilder.astore(valueSlot);
         variableCacheSlots.put(key, new int[] {valueSlot, NO_RESOLVED_FLAG});
       } else {
@@ -646,12 +676,20 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
         // Resolve lazily on first use so evaluation order and error behaviour match the uncached code.
         final Label resolvedLabel = codeBuilder.newLabel();
         codeBuilder.iload(slots[1]).ifne(resolvedLabel);
-        codeBuilder.aload(1).ldc(key).aconst_null().invokestatic(
-            CD_RULE_HELPERS,
-            "resolveVarChecked",
-            MethodTypeDesc.of(CD_Object, CD_Object, CD_Object, CD_Object));
+        emitPlainVariableRead(codeBuilder, key);
         codeBuilder.astore(slots[0]).iconst_1().istore(slots[1]);
         codeBuilder.labelBinding(resolvedLabel).aload(slots[0]);
+        return true;
+      }
+    }
+    if (variable.getKey() instanceof JsonLogicString) {
+      final String key = ((JsonLogicString) variable.getKey()).getValue();
+      final VariableReader reader = rootData ? variableReaderFor(key) : null;
+      if (reader != null) {
+        codeBuilder.aload(1);
+        emitRequiredNode(codeBuilder, variable.getDefaultValue());
+        codeBuilder.invokestatic(
+            currentGeneratedClass, reader.name, MethodTypeDesc.of(CD_Object, CD_Object, CD_Object));
         return true;
       }
     }
@@ -665,6 +703,105 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
             "resolveVarChecked",
             MethodTypeDesc.of(CD_Object, CD_Object, CD_Object, CD_Object));
     return true;
+  }
+
+  /**
+   * Pushes the value of the plain variable {@code key} (no default) of the data in local slot 1: a call of the reader
+   * method generated for it when the data is the rule's own data and the data type has accessors for the key, else
+   * {@code resolveVarChecked}.
+   */
+  private void emitPlainVariableRead(CodeBuilder codeBuilder, String key) {
+    codeBuilder.aload(1);
+    final VariableReader reader = rootData ? variableReaderFor(key) : null;
+    if (reader != null) {
+      codeBuilder.aconst_null()
+          .invokestatic(currentGeneratedClass, reader.name, MethodTypeDesc.of(CD_Object, CD_Object, CD_Object));
+      return;
+    }
+    codeBuilder.ldc(key).aconst_null().invokestatic(
+        CD_RULE_HELPERS,
+        "resolveVarChecked",
+        MethodTypeDesc.of(CD_Object, CD_Object, CD_Object, CD_Object));
+  }
+
+  private VariableReader variableReaderFor(String key) {
+    if (dataType == Object.class || key.isEmpty()) {
+      return null;
+    }
+    if (!variableReaders.containsKey(key)) {
+      final VariablePath path = VariablePath.resolve(dataType, key);
+      variableReaders.put(key, path == null ? null : new VariableReader("read$" + variableReaders.size(), path));
+    }
+    return variableReaders.get(key);
+  }
+
+  /**
+   * Emits {@code static Object read$N(Object data, Object defaultValue)}: calls the accessors of the data type along the variable path,
+   * returns {@code null} as soon as one returns {@code null}, and resolves the rest of the key that has no accessor,
+   * and any data that is not an instance of the data type, with {@code resolveVarChecked}.
+   */
+  private void emitVariableReader(ClassBuilder classBuilder, String key, VariableReader reader) {
+    final MethodTypeDesc resolveDesc = MethodTypeDesc.of(CD_Object, CD_Object, CD_Object, CD_Object);
+    final ClassDesc dataDesc = ClassDesc.ofDescriptor(dataType.descriptorString());
+    classBuilder.withMethod(
+        reader.name,
+        MethodTypeDesc.of(CD_Object, CD_Object, CD_Object),
+        Modifier.PRIVATE | Modifier.STATIC,
+        methodBuilder -> methodBuilder
+            .with(ExceptionsAttribute.ofSymbols(CD_EVALUATION_EXCEPTION))
+            .withCode(codeBuilder -> {
+              final Label accessible = codeBuilder.newLabel();
+              codeBuilder.aload(0).instanceOf(dataDesc).ifne(accessible);
+              codeBuilder.aload(0).ldc(key).aload(1)
+                  .invokestatic(CD_RULE_HELPERS, "resolveVarChecked", resolveDesc)
+                  .areturn();
+              codeBuilder.labelBinding(accessible);
+              codeBuilder.aload(0).checkcast(dataDesc);
+              final List<VariablePath.Step> steps = reader.path.steps();
+              for (int i = 0; i < steps.size(); i++) {
+                final VariablePath.Step step = steps.get(i);
+                final ClassDesc receiver = ClassDesc.ofDescriptor(step.receiver().descriptorString());
+                final MethodTypeDesc accessor =
+                    MethodTypeDesc.of(ClassDesc.ofDescriptor(step.returnType().descriptorString()));
+                if (step.receiver().isInterface()) {
+                  codeBuilder.invokeinterface(receiver, step.method().getName(), accessor);
+                } else {
+                  codeBuilder.invokevirtual(receiver, step.method().getName(), accessor);
+                }
+                if (i < steps.size() - 1 || !reader.path.isComplete()) {
+                  final Label present = codeBuilder.newLabel();
+                  codeBuilder.dup().ifnonnull(present).pop().aconst_null().areturn();
+                  codeBuilder.labelBinding(present);
+                }
+              }
+              if (!reader.path.isComplete()) {
+                codeBuilder.ldc(reader.path.remainder()).aload(1)
+                    .invokestatic(CD_RULE_HELPERS, "resolveVarChecked", resolveDesc);
+              } else {
+                final Class<?> type = steps.get(steps.size() - 1).returnType();
+                if (type.isPrimitive()) {
+                  final ClassDesc wrapper =
+                      ClassDesc.ofDescriptor(MethodType.methodType(type).wrap().returnType().descriptorString());
+                  codeBuilder.invokestatic(
+                      wrapper, "valueOf", MethodTypeDesc.of(wrapper, ClassDesc.ofDescriptor(type.descriptorString())));
+                }
+                if (reader.path.isNumeric()) {
+                  codeBuilder.invokestatic(
+                      CD_JSON_LOGIC_EVALUATOR, "transform", MethodTypeDesc.of(CD_Object, CD_Object));
+                }
+              }
+              codeBuilder.areturn();
+            }));
+  }
+
+  private static final class VariableReader {
+    private final String name;
+    private final VariablePath path;
+
+    private VariableReader(String name, VariablePath path) {
+      this.name = name;
+      this.path = path;
+    }
   }
 
   private boolean emitArray(CodeBuilder codeBuilder, JsonLogicArray array) {
@@ -1992,8 +2129,8 @@ public final class ClassFileJsonLogicCompiler implements JsonLogicCompilerImplem
     return false;
   }
 
-  private CompiledRule handleFailure(String ruleJson, JsonLogicNode ast, Throwable failure) {
-    if (strictMode || !fallbackEnabled) {
+  private CompiledRule handleFailure(String ruleJson, JsonLogicNode ast, Throwable failure, boolean specialized) {
+    if (strictMode || !fallbackEnabled || specialized) {
       throw new JsonLogicCompilationException("Class-File API compilation failed for rule: " + ruleJson, failure);
     }
     LOG.log(Level.WARNING, "Class-File API compilation failed, falling back to interpreter. Rule: " + ruleJson, failure);

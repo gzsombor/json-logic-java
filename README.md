@@ -99,24 +99,24 @@ Higher is better (ops/s = rule evaluations per second). Speedups are relative to
 
 | Scenario | Interpreter (ops/s) | javac (ops/s) | jep484 (ops/s) | javac speedup | jep484 speedup |
 |---|--:|--:|--:|--:|--:|
-| Arithmetic | 4,876,320 | 45,828,969 | 39,441,600 | **9.4x** | **8.1x** |
-| Dispatch table hit | 4,486,138 | 45,471,401 | 51,152,383 | **10.1x** | **11.4x** |
-| Dispatch table miss | 3,308,082 | 42,275,471 | 51,269,094 | **12.8x** | **15.5x** |
-| Dynamic `in` check, hit | 5,500,815 | 9,340,658 | 10,712,456 | **1.7x** | **1.9x** |
-| Five mixed operations | 1,767,877 | 14,932,931 | 14,704,452 | **8.4x** | **8.3x** |
-| FizzBuzz conditional chain | 592,999 | 11,882,401 | 13,682,929 | **20.0x** | **23.1x** |
-| Four string comparisons | 2,408,044 | 18,129,474 | 19,689,931 | **7.5x** | **8.2x** |
-| In-set check, hit | 4,175,287 | 48,419,134 | 56,585,535 | **11.6x** | **13.6x** |
-| In-set check, miss | 4,812,438 | 43,152,809 | 56,239,276 | **9.0x** | **11.7x** |
-| Map double | 1,729,361 | 21,439,089 | 24,030,634 | **12.4x** | **13.9x** |
-| Reduce count | 1,203,321 | 35,733,459 | 39,687,539 | **29.7x** | **33.0x** |
-| Reduce sum | 1,100,784 | 33,372,076 | 36,336,539 | **30.3x** | **33.0x** |
-| Repeated var lookup (same key used 3x) | 1,971,797 | 48,116,604 | 51,758,687 | **24.4x** | **26.2x** |
-| String concatenation | 4,084,042 | 18,028,481 | 17,171,821 | **4.4x** | **4.2x** |
-| Substring | 7,618,476 | 40,359,040 | 43,146,428 | **5.3x** | **5.7x** |
-| Three string comparisons | 3,711,999 | 23,884,985 | 34,134,392 | **6.4x** | **9.2x** |
-| Twenty-clause AND chain | 542,808 | 2,785,912 | 2,202,235 | **5.1x** | **4.1x** |
-| Two string comparisons | 4,818,257 | 38,238,443 | 42,718,284 | **7.9x** | **8.9x** |
+| Arithmetic | 5,470,877 | 42,655,406 | 62,691,220 | **7.8x** | **11.5x** |
+| Dispatch table hit | 5,450,589 | 53,895,526 | 45,551,842 | **9.9x** | **8.4x** |
+| Dispatch table miss | 4,131,806 | 52,321,412 | 57,349,044 | **12.7x** | **13.9x** |
+| Dynamic `in` check, hit | 6,990,167 | 11,211,125 | 14,021,162 | **1.6x** | **2.0x** |
+| Five mixed operations | 1,934,878 | 18,926,295 | 19,683,142 | **9.8x** | **10.2x** |
+| FizzBuzz conditional chain | 920,747 | 15,294,645 | 16,796,560 | **16.6x** | **18.2x** |
+| Four string comparisons | 3,248,231 | 25,531,081 | 23,548,758 | **7.9x** | **7.2x** |
+| In-set check, hit | 6,049,924 | 57,771,193 | 56,771,511 | **9.5x** | **9.4x** |
+| In-set check, miss | 5,907,185 | 68,707,865 | 58,291,291 | **11.6x** | **9.9x** |
+| Map double | 2,360,153 | 28,559,857 | 29,742,714 | **12.1x** | **12.6x** |
+| Reduce count | 1,720,498 | 40,671,935 | 43,066,078 | **23.6x** | **25.0x** |
+| Reduce sum | 1,271,763 | 39,206,721 | 41,604,940 | **30.8x** | **32.7x** |
+| Repeated var lookup (same key used 3x) | 2,681,209 | 42,666,323 | 49,998,023 | **15.9x** | **18.6x** |
+| String concatenation | 4,666,988 | 23,949,656 | 20,115,369 | **5.1x** | **4.3x** |
+| Substring | 12,404,115 | 48,995,065 | 53,312,834 | **3.9x** | **4.3x** |
+| Three string comparisons | 4,734,935 | 37,016,448 | 41,262,347 | **7.8x** | **8.7x** |
+| Twenty-clause AND chain | 775,739 | 3,299,675 | 3,064,507 | **4.3x** | **4.0x** |
+| Two string comparisons | 6,168,987 | 47,943,365 | 55,211,507 | **7.8x** | **8.9x** |
 
 Key observations:
 
@@ -128,6 +128,21 @@ Key observations:
 
 The numbers vary between runs and machines; use them for relative comparison only.
 
+### Rules for your own data classes
+
+A rule compiled for a data class (`compile(json, constants, Customer.class)`) reads its variables with direct accessor calls instead of looking them up in a map. Each call below evaluates the next of 64 different data objects, so the JIT cannot fold the data into the rule. Throughput in rule evaluations per microsecond, on the same machine and settings as above (`JmhSpecializationBenchmark`):
+
+| Rule, engine | Interpreter on map | Compiled on map | Specialized rule on map | Specialized rule on object | Object vs. compiled map |
+|---|--:|--:|--:|--:|--:|
+| simple (`age >= 18`), javac | 17.7 | 114.2 | 111.2 | 725.0 | **6x** |
+| nested (three variables, one dotted), javac | 4.2 | 11.6 | 11.5 | 517.6 | **45x** |
+| simple (`age >= 18`), jep484 | 17.0 | 100.3 | 93.1 | 622.2 | **6x** |
+| nested (three variables, one dotted), jep484 | 4.5 | 12.6 | 11.6 | 498.4 | **40x** |
+
+- A specialized rule is **6x-45x faster than the same compiled rule reading a map**, and the gain grows with the number of variables, because a map lookup per variable (and per dotted segment) becomes a getter call.
+- A specialized rule that is given a map takes the generic path and runs at the speed of a generic compiled rule, so specializing costs nothing for map data.
+- Run it with `gradle jmh -PjmhArgs="JmhSpecializationBenchmark"`.
+
 ### Compilation break-even
 
 Compilation is a one-time cost paid on first use of a unique rule, then the compiled function is cached. The break-even estimate is `compile time / (interpreter eval time - compiled eval time)`.
@@ -136,14 +151,14 @@ Measured with JMH average-time mode on JDK 24.0.2:
 
 | Scenario | Compiler | Compile time | Interpreter eval | Compiled eval | Break-even |
 |---|---|--:|--:|--:|--:|
-| Five mixed operations | javac | 15,723 us | 0.523 us | 0.073 us | ~34,933 evals |
-| Five mixed operations | jep484 | 137 us | 0.525 us | 0.072 us | ~302 evals |
-| Twenty-clause AND chain | javac | 15,471 us | 1.977 us | 0.417 us | ~9,913 evals |
-| Twenty-clause AND chain | jep484 | 175 us | 1.963 us | 0.473 us | ~118 evals |
-| Dispatch table miss | javac | 14,701 us | 0.297 us | 0.022 us | ~53,530 evals |
-| Dispatch table miss | jep484 | 103 us | 0.283 us | 0.055 us | ~451 evals |
+| Five mixed operations | javac | 13,126 us | 0.329 us | 0.056 us | ~48,085 evals |
+| Five mixed operations | jep484 | 109 us | 0.345 us | 0.051 us | ~371 evals |
+| Twenty-clause AND chain | javac | 15,728 us | 1.278 us | 0.344 us | ~16,851 evals |
+| Twenty-clause AND chain | jep484 | 173 us | 1.337 us | 0.367 us | ~178 evals |
+| Dispatch table miss | javac | 13,287 us | 0.230 us | 0.022 us | ~63,855 evals |
+| Dispatch table miss | jep484 | 95 us | 0.226 us | 0.016 us | ~453 evals |
 
-The `jep484` compiler generates bytecode directly instead of invoking `javac`, so compiling a rule is ~100x cheaper (about 0.1-0.2 ms vs. 15 ms) and pays off after a few hundred evaluations rather than tens of thousands. With `javac`, compilation pays off for rules evaluated thousands to tens of thousands of times; for one-off or rarely executed rules, use `new JsonLogic(false)` to avoid the cold compilation cost.
+The `jep484` compiler generates bytecode directly instead of invoking `javac`, so compiling a rule is ~100x cheaper (about 0.1-0.2 ms vs. 15 ms) and pays off after a few hundred evaluations rather than tens of thousands. With `javac`, compilation pays off for rules evaluated tens of thousands of times; for one-off or rarely executed rules, use `new JsonLogic(false)` to avoid the cold compilation cost.
 
 ## Comparison operator compatibility
 
@@ -212,7 +227,7 @@ The builder also configures compilation: `compilation(false)` uses the interpret
 `JsonLogic` compiles and caches each rule string it is given. To manage compiled rules yourself, use the compiler directly; a `JsonLogicRule` is thread safe and can be evaluated any number of times:
 
 ```java
-JsonLogicRule rule = compiler.compile("{\">\": [{\"var\": \"score\"}, 10]}");
+JsonLogicRule<Object> rule = compiler.compile("{\">\": [{\"var\": \"score\"}, 10]}");
 assert rule.evaluate(Map.of("score", 42)).equals(true);
 ```
 
@@ -221,7 +236,7 @@ assert rule.evaluate(Map.of("score", 42)).equals(true);
 Values that are known when the rule is compiled can be bound as constants. A rule reads a constant like a data key, with `var`, and the constant shadows any data key of the same name:
 
 ```java
-JsonLogicRule rule = compiler.compile(
+JsonLogicRule<Object> rule = compiler.compile(
     "{\"cat\": [{\"var\": \"greeting\"}, \", \", {\"var\": \"name\"}]}",
     Map.of("greeting", "Hello"));
 assert rule.evaluate(Map.of("name", "Sam")).equals("Hello, Sam");
@@ -230,6 +245,44 @@ assert rule.evaluate(Map.of("name", "Sam")).equals("Hello, Sam");
 Strings, numbers, booleans and `null` are inlined into the compiled code; any other value (a list, a map, any object) is passed to the rule as is. A dotted key reads inside a constant: with the constant `config` set to `Map.of("limit", 5)`, `{"var": "config.limit"}` is `5`. Only `var` reads with a literal key are bound: a computed key (`{"var": {"cat": [...]}}`) and `missing`/`missing_some` still only see the data. Inside the body of a `reduce`, `current` and `accumulator` always refer to the iteration.
 
 The parts of a rule that no longer depend on the data are evaluated at compile time (constant folding). With the constant `environment` set to `"prod"`, `{"if": [{"==": [{"var": "environment"}, "prod"]}, "Hello World", "Hello Testers"]}` compiles to the literal `"Hello World"`. Custom operations, overridden built-ins and `log` are never folded. `compiler.parse(json, constants)` returns the folded rule, so you can inspect it.
+
+### Rules for your own data classes
+
+Rules do not have to run against maps. Compile a rule for a class, and `evaluate` takes an instance of it:
+
+```java
+public record Address(String city) {}
+public record Customer(String name, int age, Address address) {}
+
+JsonLogicRule<Customer> rule = compiler.compile(
+    "{\"if\": [{\">=\": [{\"var\": \"age\"}, 18]}, {\"var\": \"address.city\"}, \"too young\"]}",
+    Map.of(),
+    Customer.class);
+assert rule.evaluate(new Customer("Sam", 30, new Address("Budapest"))).equals("Budapest");
+```
+
+A variable `xyz` is read with the accessor of the record component `xyz` (`int xyz()`), else, in any other class,
+with `getXyz()` or, for a `boolean`, `isXyz()`. Other public methods are never called, whatever their name. A dotted key continues with the accessors of the value returned, so `address.city` calls
+`address()` and then `city()`; a `null` on the way makes the variable `null`. Numbers are read as `double`, like
+everywhere else in a rule.
+
+The accessors are resolved when the rule is compiled, from the declared types, and the compiled code calls them
+directly. Nothing is looked up by reflection at run time, the class of the data is never inspected, and a rule cannot
+name a method: its keys are only matched against the accessors of the declared types. The methods of `Object`
+(`getClass`, `hashCode`, `wait`...) are never accessors, and neither is any method declared by a JDK class (also when
+inherited by your class), or of maps, collections, arrays and enums. The accessors must be public, on a public class that the compiler's class loader can
+see.
+
+Everything the declared types do not resolve is read like the data of any other rule, which reads maps and lists
+only: it is `null` for any other object. That includes a key with no accessor (the default of `var` is not applied
+either), the objects inside a list (`previous.0.city`), the data of `map`/`filter` over such objects, and a computed
+key. A map or list returned by an accessor is read as usual (`attributes.color`). A rule compiled for a class still
+accepts a map as data.
+
+A rule for a class must be compiled: with compilation disabled or unavailable, and if the rule cannot be compiled,
+`compile` throws a `JsonLogicCompilationException` instead of evaluating the rule by the interpreter. The same goes
+for a rule that uses a custom operation or a replaced built-in, which the interpreter evaluates. `missing` and
+`missing_some` only look at maps.
 
 There is a `truthy` static method that mimics the truthy-ness rules of Javascript:
 

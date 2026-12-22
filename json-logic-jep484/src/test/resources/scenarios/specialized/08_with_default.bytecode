@@ -1,0 +1,33 @@
+// apply (Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 1
+    LDC "unknown"
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/classfile/gen/Rule_923dfb8758ef6fc1.read$0 (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ARETURN
+    MAXSTACK = 2
+    MAXLOCALS = 2
+
+// read$0 (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 0
+    INSTANCEOF io/github/jamsesso/jsonlogic/compiler/model/Customer
+    IFNE L0
+    ALOAD 0
+    LDC "address.city"
+    ALOAD 1
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ARETURN
+   L0
+   FRAME SAME
+    ALOAD 0
+    CHECKCAST io/github/jamsesso/jsonlogic/compiler/model/Customer
+    INVOKEVIRTUAL io/github/jamsesso/jsonlogic/compiler/model/Customer.address ()Lio/github/jamsesso/jsonlogic/compiler/model/Address;
+    DUP
+    IFNONNULL L1
+    POP
+    ACONST_NULL
+    ARETURN
+   L1
+   FRAME SAME1 io/github/jamsesso/jsonlogic/compiler/model/Address
+    INVOKEVIRTUAL io/github/jamsesso/jsonlogic/compiler/model/Address.getCity ()Ljava/lang/String;
+    ARETURN
+    MAXSTACK = 3
+    MAXLOCALS = 2

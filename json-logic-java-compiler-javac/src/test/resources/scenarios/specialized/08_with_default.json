@@ -1,0 +1,1 @@
+{"rule": {"var":["address.city","unknown"]}, "type": "io.github.jamsesso.jsonlogic.compiler.model.Customer"}

@@ -1,0 +1,63 @@
+// apply (Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 1
+    ACONST_NULL
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/classfile/gen/Rule_78cca8a2b0088d13.read$0 (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    INVOKESTATIC io/github/jamsesso/jsonlogic/JsonLogic.truthy (Ljava/lang/Object;)Z
+    IFEQ L0
+    ALOAD 1
+    ACONST_NULL
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/classfile/gen/Rule_78cca8a2b0088d13.read$1 (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    GOTO L1
+   L0
+   FRAME SAME
+    LDC "none"
+   L1
+   FRAME SAME1 java/lang/Object
+    ARETURN
+    MAXSTACK = 2
+    MAXLOCALS = 2
+
+// read$0 (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 0
+    INSTANCEOF io/github/jamsesso/jsonlogic/compiler/model/Customer
+    IFNE L0
+    ALOAD 0
+    LDC "member"
+    ALOAD 1
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ARETURN
+   L0
+   FRAME SAME
+    ALOAD 0
+    CHECKCAST io/github/jamsesso/jsonlogic/compiler/model/Customer
+    INVOKEVIRTUAL io/github/jamsesso/jsonlogic/compiler/model/Customer.member ()Z
+    INVOKESTATIC java/lang/Boolean.valueOf (Z)Ljava/lang/Boolean;
+    ARETURN
+    MAXSTACK = 3
+    MAXLOCALS = 2
+
+// read$1 (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 0
+    INSTANCEOF io/github/jamsesso/jsonlogic/compiler/model/Customer
+    IFNE L0
+    ALOAD 0
+    LDC "address.city"
+    ALOAD 1
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ARETURN
+   L0
+   FRAME SAME
+    ALOAD 0
+    CHECKCAST io/github/jamsesso/jsonlogic/compiler/model/Customer
+    INVOKEVIRTUAL io/github/jamsesso/jsonlogic/compiler/model/Customer.address ()Lio/github/jamsesso/jsonlogic/compiler/model/Address;
+    DUP
+    IFNONNULL L1
+    POP
+    ACONST_NULL
+    ARETURN
+   L1
+   FRAME SAME1 io/github/jamsesso/jsonlogic/compiler/model/Address
+    INVOKEVIRTUAL io/github/jamsesso/jsonlogic/compiler/model/Address.getCity ()Ljava/lang/String;
+    ARETURN
+    MAXSTACK = 3
+    MAXLOCALS = 2

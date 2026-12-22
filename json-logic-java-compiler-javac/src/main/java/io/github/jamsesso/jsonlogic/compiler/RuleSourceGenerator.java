@@ -119,6 +119,10 @@ public final class RuleSourceGenerator {
    */
   private final StringBuilder staticFields = new StringBuilder();
   private final StringBuilder helperMethods = new StringBuilder();
+  /** The class of the data the rule is specialized for; {@code Object} for a rule that reads maps. */
+  private Class<?> dataType = Object.class;
+  /** Variable key -> name of the generated method that reads it with accessor calls, or "" if there is none. */
+  private final Map<String, String> specializedReaders = new HashMap<>();
 
   /**
    * Cache from a canonical set-element string (e.g. {@code "\"a\",\"b\""}) to the already-
@@ -147,6 +151,15 @@ public final class RuleSourceGenerator {
   }
 
   public String generate(JsonLogicNode ast, String className) {
+    return generate(ast, className, Object.class);
+  }
+
+  /**
+   * Generates a rule class that reads the variables of the root data with direct calls of the accessor methods of
+   * {@code dataType}, where {@link VariablePath} can resolve them.
+   */
+  public String generate(JsonLogicNode ast, String className, Class<?> dataType) {
+    this.dataType = dataType;
     final var body = new StringBuilder();
     topLevelFlowSeen = false;
     lazyVarPlainReads.clear();
@@ -394,8 +407,7 @@ public final class RuleSourceGenerator {
       // Optimisation: if the key is a plain string literal and the default is null,
       // resolve the variable once into a final local and reuse it on subsequent references.
       if (!(node.getDefaultValue() instanceof JsonLogicNull)) {
-        return "resolveVarChecked(" + dataExpr + ", " + javaStringLiteral(varName) + ", "
-            + emitExpression(node.getDefaultValue(), pre, dataExpr, path + "[1]") + ")";
+        return varRead(dataExpr, varName, emitExpression(node.getDefaultValue(), pre, dataExpr, path + "[1]"));
       }
       if (varName.isEmpty()) {
         return dataExpr;
@@ -444,11 +456,11 @@ public final class RuleSourceGenerator {
       localName = freshVar("var_" + sanitize(varName));
       cache.put(varName, localName);
       if (flowSeen) {
-        lazyVarPlainReads.put(localName, "resolveVarChecked(" + dataExpr + ", " + javaStringLiteral(varName) + ", null)");
+        lazyVarPlainReads.put(localName, plainVarRead(dataExpr, varName));
         preamble.append("    Object ").append(localName).append(" = UNRESOLVED;\n");
       } else {
-        preamble.append("    final Object ").append(localName).append(" = resolveVarChecked(")
-            .append(dataExpr).append(", ").append(javaStringLiteral(varName)).append(", null);\n");
+        preamble.append("    final Object ").append(localName).append(" = ")
+            .append(plainVarRead(dataExpr, varName)).append(";\n");
       }
     }
     return lazyVarPlainReads.containsKey(localName) ? lazyVar(localName, dataExpr, varName) : localName;
@@ -486,6 +498,80 @@ public final class RuleSourceGenerator {
     return count;
   }
 
+  /**
+   * Returns the expression that reads a plain variable (string key, no default) of {@code dataExpr}. The variables of
+   * the root data are read with the accessor calls of the specialized data type where there are any, see
+   * {@link #specializedReaderFor}; every other read goes through {@code resolveVarChecked}.
+   */
+  private String plainVarRead(String dataExpr, String varName) {
+    return varRead(dataExpr, varName, "null");
+  }
+
+  /** Like {@link #plainVarRead}, for a variable with the default value expression {@code defaultExpr}. */
+  private String varRead(String dataExpr, String varName, String defaultExpr) {
+    if ("data".equals(dataExpr)) {
+      final String reader = specializedReaderFor(varName);
+      if (!reader.isEmpty()) {
+        return reader + "(data, " + defaultExpr + ")";
+      }
+    }
+    return "resolveVarChecked(" + dataExpr + ", " + javaStringLiteral(varName) + ", " + defaultExpr + ")";
+  }
+
+  /**
+   * Returns the name of the generated method that reads {@code varName} from the root data with direct calls of the
+   * accessors of the data type, or {@code ""} if the data type has none for it. The method falls back to
+   * {@code resolveVarChecked} for data of any other type, and for the part of the key that has no accessor.
+   */
+  private String specializedReaderFor(String varName) {
+    final String existing = specializedReaders.get(varName);
+    if (existing != null) {
+      return existing;
+    }
+    final VariablePath path = dataType == Object.class || varName.isEmpty()
+        ? null
+        : VariablePath.resolve(dataType, varName);
+    if (path == null) {
+      specializedReaders.put(varName, "");
+      return "";
+    }
+    final String methodName = "read$" + specializedReaders.size();
+    specializedReaders.put(varName, methodName);
+    final String generic = "resolveVarChecked(data, " + javaStringLiteral(varName) + ", defaultValue)";
+    final var method = new StringBuilder()
+        .append("\n  private static Object ").append(methodName)
+        .append("(Object data, Object defaultValue) throws JsonLogicEvaluationException {\n")
+        .append("    if (!(data instanceof ").append(dataType.getCanonicalName()).append(")) {\n")
+        .append("      return ").append(generic).append(";\n")
+        .append("    }\n");
+    String receiver = "((" + dataType.getCanonicalName() + ") data)";
+    final List<VariablePath.Step> steps = path.steps();
+    for (int i = 0; i < steps.size(); i++) {
+      final VariablePath.Step step = steps.get(i);
+      final String call = receiver + "." + step.method().getName() + "()";
+      final boolean last = i == steps.size() - 1;
+      if (last && path.isComplete()) {
+        method.append("    return ").append(path.isNumeric() ? "JsonLogicEvaluator.transform(" + call + ")" : call)
+            .append(";\n");
+        break;
+      }
+      final String local = "value" + i;
+      final String type = last ? "Object" : step.returnType().getCanonicalName();
+      method.append("    final ").append(type).append(' ').append(local).append(" = ").append(call).append(";\n")
+          .append("    if (").append(local).append(" == null) {\n")
+          .append("      return null;\n")
+          .append("    }\n");
+      receiver = local;
+      if (last) {
+        method.append("    return resolveVarChecked(").append(local).append(", ")
+            .append(javaStringLiteral(path.remainder())).append(", defaultValue);\n");
+      }
+    }
+    method.append("  }\n");
+    helperMethods.append(method);
+    return methodName;
+  }
+
   /** Marks the current method as containing conditionally evaluated code; later new variables are lazy. */
   private void markConditionalFlow() {
     if (varScopes.isEmpty()) {
@@ -496,9 +582,9 @@ public final class RuleSourceGenerator {
   }
 
   /** Expression that yields the cached variable, resolving it on first use. */
-  private static String lazyVar(String localName, String dataExpr, String varName) {
+  private String lazyVar(String localName, String dataExpr, String varName) {
     return "(" + localName + " != UNRESOLVED ? " + localName + " : (" + localName
-        + " = resolveVarChecked(" + dataExpr + ", " + javaStringLiteral(varName) + ", null)))";
+        + " = " + plainVarRead(dataExpr, varName) + "))";
   }
 
   /**

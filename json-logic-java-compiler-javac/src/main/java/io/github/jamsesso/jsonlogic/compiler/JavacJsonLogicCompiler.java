@@ -53,10 +53,21 @@ public final class JavacJsonLogicCompiler implements JsonLogicCompilerImplementa
 
   @Override
   public CompiledRule compile(String ruleJson, JsonLogicNode ast) throws JsonLogicCompilationException {
+    return compile(ruleJson, ast, Object.class);
+  }
+
+  /**
+   * Compiles the rule with direct accessor calls for the variables of {@code dataType}. A rule for a data class is
+   * never evaluated by the interpreter, which cannot read the accessors: if it cannot be compiled, this fails, even
+   * when strict mode is off.
+   */
+  @Override
+  public CompiledRule compile(String ruleJson, JsonLogicNode ast, Class<?> dataType)
+      throws JsonLogicCompilationException {
     final String className = classNameFor(ruleJson);
     final String qualifiedName = RuleSourceGenerator.GEN_PACKAGE + "." + className;
     final var generator = new RuleSourceGenerator(fallbackEvaluator::isOverridden);
-    final String source = generator.generate(ast, className);
+    final String source = generator.generate(ast, className, dataType);
     final List<JsonLogicNode> fallbackNodes = generator.getFallbackNodes();
 
     LOG.fine(() -> "Generated source for " + className + ":\n" + source);
@@ -65,7 +76,7 @@ public final class JavacJsonLogicCompiler implements JsonLogicCompilerImplementa
     try {
       classBytes = compileSource(qualifiedName, source, ruleJson);
     } catch (Exception e) {
-      if (strictMode) {
+      if (strictMode || dataType != Object.class) {
         throw new JsonLogicCompilationException(
             "Compilation failed for rule: " + ruleJson + "\nSource:\n" + source, e);
       }
@@ -77,7 +88,7 @@ public final class JavacJsonLogicCompiler implements JsonLogicCompilerImplementa
     }
 
     if (classBytes == null) {
-      if (strictMode) {
+      if (strictMode || dataType != Object.class) {
         throw new JsonLogicCompilationException(
             "Javac errors during compilation for rule: " + ruleJson + "\nSource:\n" + source);
       }
@@ -93,7 +104,7 @@ public final class JavacJsonLogicCompiler implements JsonLogicCompilerImplementa
       final JsonLogicNode[] nodesArray = fallbackNodes.toArray(new JsonLogicNode[0]);
       return (CompiledRule) ctor.newInstance(fallbackEvaluator, nodesArray, ruleJson);
     } catch (Exception e) {
-      if (strictMode) {
+      if (strictMode || dataType != Object.class) {
         throw new JsonLogicCompilationException(
             "Failed to instantiate compiled rule class for rule: " + ruleJson + "\nSource:\n" + source, e);
       }

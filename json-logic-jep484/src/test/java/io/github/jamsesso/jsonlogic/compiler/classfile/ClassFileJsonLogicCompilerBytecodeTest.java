@@ -47,6 +47,7 @@ public class ClassFileJsonLogicCompilerBytecodeTest {
     addScenariosFrom("scenarios/error", params);
     addScenariosFrom("scenarios/constants", params);
     addScenariosFrom("scenarios/extensions", params);
+    addScenariosFrom("scenarios/specialized", params);
     return params.stream();
   }
 
@@ -73,6 +74,11 @@ public class ClassFileJsonLogicCompilerBytecodeTest {
     final String actualBytecode;
     if ("constants".equals(scenarioType)) {
       actualBytecode = disassembleWithConstants(json);
+    } else if ("specialized".equals(scenarioType)) {
+      final JsonNode scenario = new ObjectMapper().readTree(json);
+      final String ruleJson = scenario.get("rule").toString();
+      actualBytecode = disassemble(ruleJson, JsonLogicParser.parse(ruleJson), JsonLogicEvaluator.defaults(),
+          Class.forName(scenario.get("type").asText()));
     } else if ("extensions".equals(scenarioType)) {
       actualBytecode = disassemble(json, JsonLogicParser.parse(json), EXTENSIONS_ENABLED);
     } else {
@@ -103,10 +109,15 @@ public class ClassFileJsonLogicCompilerBytecodeTest {
 
   private static String disassemble(String ruleJson, JsonLogicNode ast, JsonLogicEvaluator evaluator)
       throws Exception {
+    return disassemble(ruleJson, ast, evaluator, Object.class);
+  }
+
+  private static String disassemble(String ruleJson, JsonLogicNode ast, JsonLogicEvaluator evaluator, Class<?> dataType)
+      throws Exception {
     final String className = ClassFileJsonLogicCompiler.classNameFor(ruleJson);
     final ClassDesc generatedClass = ClassDesc.of(ClassFileJsonLogicCompiler.GENERATED_PACKAGE, className);
     final byte[] classBytes = new ClassFileJsonLogicCompiler(evaluator, true, true)
-        .generateClass(generatedClass, ast);
+        .generateClass(generatedClass, ast, dataType);
 
     final var classNode = new ClassNode();
     new ClassReader(classBytes).accept(classNode, 0);

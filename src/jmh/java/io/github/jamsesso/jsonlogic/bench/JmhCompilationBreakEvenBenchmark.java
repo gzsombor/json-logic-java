@@ -79,7 +79,7 @@ public class JmhCompilationBreakEvenBenchmark {
 
   /** Includes parsing the rule, which costs a few microseconds against the 0.1-15 ms of compilation. */
   @Benchmark
-  public JsonLogicRule coldCompile() throws JsonLogicException {
+  public JsonLogicRule<Object> coldCompile() throws JsonLogicException {
     return compiler.compile(ruleJson);
   }
 

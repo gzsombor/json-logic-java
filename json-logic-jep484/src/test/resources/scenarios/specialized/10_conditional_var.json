@@ -1,0 +1,1 @@
+{"rule": {"if":[{"var":"member"},{"var":"address.city"},"none"]}, "type": "io.github.jamsesso.jsonlogic.compiler.model.Customer"}

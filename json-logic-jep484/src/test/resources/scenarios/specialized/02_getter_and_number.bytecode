@@ -1,0 +1,27 @@
+// apply (Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 1
+    ACONST_NULL
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/classfile/gen/Rule_e7af2e63196d6e29.read$0 (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ARETURN
+    MAXSTACK = 2
+    MAXLOCALS = 2
+
+// read$0 (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ALOAD 0
+    INSTANCEOF io/github/jamsesso/jsonlogic/compiler/model/Customer
+    IFNE L0
+    ALOAD 0
+    LDC "age"
+    ALOAD 1
+    INVOKESTATIC io/github/jamsesso/jsonlogic/compiler/RuleHelpers.resolveVarChecked (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    ARETURN
+   L0
+   FRAME SAME
+    ALOAD 0
+    CHECKCAST io/github/jamsesso/jsonlogic/compiler/model/Customer
+    INVOKEVIRTUAL io/github/jamsesso/jsonlogic/compiler/model/Customer.age ()I
+    INVOKESTATIC java/lang/Integer.valueOf (I)Ljava/lang/Integer;
+    INVOKESTATIC io/github/jamsesso/jsonlogic/evaluator/JsonLogicEvaluator.transform (Ljava/lang/Object;)Ljava/lang/Object;
+    ARETURN
+    MAXSTACK = 3
+    MAXLOCALS = 2
