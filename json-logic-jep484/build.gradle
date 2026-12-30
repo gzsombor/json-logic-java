@@ -1,3 +1,5 @@
+import org.gradle.api.attributes.java.TargetJvmVersion
+
 plugins {
   id "java-library"
   id "com.vanniktech.maven.publish"
@@ -11,6 +13,14 @@ java {
 
 tasks.withType(JavaCompile).configureEach {
   options.release = 24
+}
+
+// JsonLogicCompiler skips this module on an older JVM at runtime. The classes stay Java 24 but the runtime variant
+// is published for 11, otherwise Gradle refuses json-logic-java for every consumer below 24.
+configurations.named("runtimeElements") {
+  attributes {
+    attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 11)
+  }
 }
 
 dependencies {
